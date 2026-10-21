@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, Image, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Image, View } from "react-native";
 import { router } from "expo-router";
+import { supabase } from "../../services/supabase";
 import { Colors } from "../../constants/colors";
 
 import AuthHeader from "../../components/authTab/AuthHeader";
@@ -15,9 +16,50 @@ export default function SignupScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSignUp = () => {
-    router.replace("/appTab/groupTab");
+  const handleSignUp = async () => {
+    if (!name || !userName || !email || !password || !confirmPassword) {
+      Alert.alert("Missing information", "Please fill in all fields.");
+      return;
+    }
+    if (password.length < 6) {
+      Alert.alert("Weak password", "Password must be at least 6 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      Alert.alert("Passwords do not match", "Please re-type your password.");
+      return;
+    }
+
+    setSubmitting(true);
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: {
+          full_name: name.trim(),
+          username: userName.trim(),
+        },
+      },
+    });
+    setSubmitting(false);
+
+    if (error) {
+      Alert.alert("Sign-up failed", error.message);
+      return;
+    }
+    if (data.session) {
+      // Email confirmation disabled -> session returned, go straight in.
+      router.replace("/appTab/groupTab");
+    } else {
+      // Email confirmation enabled -> no session yet.
+      Alert.alert(
+        "Check your email",
+        "Your account has been created. Please confirm your email, then log in.",
+      );
+      router.replace("/authTab/login");
+    }
   };
 
   const handleLogIn = () => {
@@ -80,7 +122,11 @@ export default function SignupScreen() {
           />
         </View>
 
-        <AuthButton title="Sign Up" onPress={handleSignUp} />
+        <AuthButton
+          title={submitting ? "Signing up..." : "Sign Up"}
+          onPress={handleSignUp}
+          disabled={submitting}
+        />
 
         <GoogleAuthButton onPress={handleGoogleSignUp} />
 
