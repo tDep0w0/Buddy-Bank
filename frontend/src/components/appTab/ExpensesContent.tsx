@@ -1,130 +1,110 @@
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import ExpensesRow, { ExpenseInfo } from "./ExpensesRow";
-import { Colors } from '@/constants/colors';
-import { router } from 'expo-router';
+import { View, Text, StyleSheet, ScrollView } from "react-native";
+import ExpensesRow from "./ExpensesRow";
+import { Colors } from "@/constants/colors";
 
+export type GroupExpense = {
+  id: string;
+  created_at: string;
+  description: string;
+  amount: number;
+  category: string;
+  payer: { id: string; username: string } | null;
+};
 
-export default function ExpensesContent() {
-  const openDetail = (expenseInfo: ExpenseInfo) => {
-    console.log('Open Expense Detail (UI)', expenseInfo);
-    router.push({
-      pathname: '/otherTab/expense-detail',
-      params: {
-        name: expenseInfo.name,
-        amount: String(expenseInfo.amount),
-        time: expenseInfo.time,
-        payer: expenseInfo.payer,
-      },
-    });
-  };
+type Props = {
+  expenses: GroupExpense[];
+  onPressExpense: (expenseId: string) => void;
+};
+
+function isSameDay(a: Date, b: Date) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function dateLabel(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(now.getDate() - 1);
+
+  if (isSameDay(d, now)) return "TODAY";
+  if (isSameDay(d, yesterday)) return "YESTERDAY";
+  return d.toLocaleDateString();
+}
+
+function timeLabel(iso: string) {
+  return new Date(iso).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function groupByDate(expenses: GroupExpense[]) {
+  const groups: { label: string; items: GroupExpense[] }[] = [];
+
+  for (const expense of expenses) {
+    const label = dateLabel(expense.created_at);
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) {
+      last.items.push(expense);
+    } else {
+      groups.push({ label, items: [expense] });
+    }
+  }
+
+  return groups;
+}
+
+export default function ExpensesContent({ expenses, onPressExpense }: Props) {
+  const groups = groupByDate(expenses);
+
+  if (expenses.length === 0) {
+    return (
+      <View style={styles.emptyContainer}>
+        <Text style={styles.empty}>No expenses yet.</Text>
+        <Text style={styles.emptyHint}>
+          {"Tap \"Add Expense\" to start splitting bills."}
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.ele}>
-        <Text style={styles.date}>TODAY</Text>
+      {groups.map((group) => (
+        <View style={styles.ele} key={group.label}>
+          <Text style={styles.date}>{group.label}</Text>
 
-        <View style={styles.separatorLine} />
+          <View style={styles.separatorLine} />
 
-        <ExpensesRow
-          expenseInfo={{
-            name: 'Grocery Run',
-            amount: 145.50,
-            time: '8:45 PM',
-            payer: 'You'
-          }}
-          onPress={() => openDetail({ name: 'Grocery Run', amount: 145.50, time: '8:45 PM', payer: 'You' })}
-        />
-
-        <View style={styles.separatorLine} />
-
-        <ExpensesRow expenseInfo={{
-          name: 'Uber to Hotel',
-          amount: 15.60,
-          time: '12:00 PM',
-          payer: 'Tony'
-        }}
-          onPress={() => openDetail({ name: 'Uber to Hotel', amount: 15.60, time: '12:00 PM', payer: 'Tony' })}
-        />
-
-        <View style={styles.separatorLine} />
-      </View>
-
-      <View style={styles.ele}>
-        <Text style={styles.date}>YESTERDAY</Text>
-
-        <View style={styles.separatorLine} />
-
-        <ExpensesRow expenseInfo={{
-          name: 'Dinner at MC',
-          amount: 20.8,
-          time: '9:00 AM',
-          payer: 'Thein'
-        }}
-          onPress={() => openDetail({ name: 'Dinner at MC', amount: 20.8, time: '9:00 AM', payer: 'Thein' })}
-        />
-
-        <View style={styles.separatorLine} />
-
-        <ExpensesRow expenseInfo={{
-          name: 'Museum',
-          amount: 78.5,
-          time: '11:12 AM',
-          payer: 'You'
-        }}
-          onPress={() => openDetail({ name: 'Museum', amount: 78.5, time: '11:12 AM', payer: 'You' })} />
-
-        <View style={styles.separatorLine} />
-
-        <ExpensesRow expenseInfo={{
-          name: 'Lunch at beach',
-          amount: 210,
-          time: '1:00 PM',
-          payer: 'Tony'
-        }}
-          onPress={() => openDetail({ name: 'Lunch at beach', amount: 210, time: '1:00 PM', payer: 'Tony' })} />
-
-        <View style={styles.separatorLine} />
-      </View>
-
-      <View style={styles.ele}>
-        <Text style={styles.date}>01/20/2025</Text>
-
-        <View style={styles.separatorLine} />
-
-        <ExpensesRow expenseInfo={{
-          name: 'Drinks at Cirle K',
-          amount: 12.9,
-          time: '11:00 PM',
-          payer: 'Thein'
-        }}
-          onPress={() => openDetail({ name: 'Drinks at Cirle K', amount: 12.9, time: '11:00 PM', payer: 'Thein' })} />
-
-        <View style={styles.separatorLine} />
-
-        <ExpensesRow expenseInfo={{
-          name: 'Uber from Amherst to Boston',
-          amount: 120,
-          time: '10:00 AM',
-          payer: 'You'
-        }} onPress={() => openDetail({ name: 'Uber from Amherst to Boston', amount: 120, time: '10:00 AM', payer: 'You' })} />
-
-        <View style={styles.separatorLine} />
-
-        <ExpensesRow expenseInfo={{
-          name: 'Happy Lamb',
-          amount: 86,
-          time: '7:00 PM',
-          payer: 'Tony'
-        }} onPress={() => openDetail({ name: 'Happy Lamb', amount: 86, time: '7:00 PM', payer: 'Tony' })} />
-
-        <View style={styles.separatorLine} />
-      </View>
+          {group.items.map((expense, index) => (
+            <View key={expense.id}>
+              <ExpensesRow
+                expenseInfo={{
+                  name: expense.description || "(no description)",
+                  amount: Number(expense.amount),
+                  time: timeLabel(expense.created_at),
+                  payer: expense.payer?.username ?? "Unknown",
+                }}
+                onPress={() => onPressExpense(expense.id)}
+              />
+              {index < group.items.length - 1 && (
+                <View style={styles.separatorLine} />
+              )}
+            </View>
+          ))}
+        </View>
+      ))}
     </ScrollView>
   );
-};
+}
 
 const styles = StyleSheet.create({
   container: {
@@ -140,13 +120,31 @@ const styles = StyleSheet.create({
   date: {
     color: Colors.textGray,
     fontSize: 16,
-    fontWeight: '500',
+    fontWeight: "500",
     marginBottom: 6,
   },
   separatorLine: {
-    width: '100%',
+    width: "100%",
     height: 1,
     backgroundColor: Colors.textGray,
     marginVertical: 2,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 24,
+    paddingBottom: 60,
+  },
+  empty: {
+    color: "white",
+    fontSize: 18,
+    fontWeight: "600",
+  },
+  emptyHint: {
+    color: Colors.textGray,
+    fontSize: 14,
+    textAlign: "center",
+    marginTop: 8,
   },
 });

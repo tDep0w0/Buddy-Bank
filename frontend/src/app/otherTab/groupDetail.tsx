@@ -1,35 +1,74 @@
-import React, { useLayoutEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import React, { useCallback, useLayoutEffect, useState, useRef } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
 import { Colors } from "@/constants/colors";
-import { router, useLocalSearchParams } from 'expo-router';
-import { useNavigation } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
-import EditNDeleteModal from '@/components/appTab/EditNDeleteModal';
-import FriendScreenExpanButton from '@/components/appTab/FriendScreenExpandButton';
-import HeaderExpenses from '@/components/appTab/HeaderExpenses';
-import ExpensesContent from '@/components/appTab/ExpensesContent';
-import AddExpensesButton from '@/components/appTab/AddExpenses';
+import { router, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
+import EditNDeleteModal from "@/components/appTab/EditNDeleteModal";
+import FriendScreenExpanButton, {
+  GroupBalance,
+} from "@/components/appTab/FriendScreenExpandButton";
+import HeaderExpenses from "@/components/appTab/HeaderExpenses";
+import ExpensesContent, {
+  GroupExpense,
+} from "@/components/appTab/ExpensesContent";
+import AddExpensesButton from "@/components/appTab/AddExpenses";
+import { supabase } from "@/services/supabase";
+import { getGroupInfo } from "@/services/group";
+import { getBalances } from "@/services/balance";
+
+type GroupInfo = {
+  id: string;
+  name: string;
+  image_url: string | null;
+};
 
 export default function GroupDetail() {
-  const { id } = useLocalSearchParams();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const groupId = String(id);
   const navigation = useNavigation();
+
   const [modalVisible, setModalVisible] = useState(false);
-  const [modalPosition, setModalPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [modalPosition, setModalPosition] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
   const buttonRef = useRef<View>(null);
-  const [activeTab, setActiveTab] = useState<"expenses" | "balances">("expenses");
+  const [activeTab, setActiveTab] = useState<"expenses" | "balances">(
+    "expenses",
+  );
+
+  const [group, setGroup] = useState<GroupInfo | null>(null);
+  const [userExpense, setUserExpense] = useState(0);
+  const [totalExpense, setTotalExpense] = useState(0);
+  const [expenses, setExpenses] = useState<GroupExpense[]>([]);
+  const [balances, setBalances] = useState<GroupBalance[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: `Group ${id}`,
+      title: group?.name ?? "Group Details",
       headerRight: () => (
         <View ref={buttonRef}>
           <TouchableOpacity onPress={handleButtonPress}>
-            <Ionicons name="ellipsis-vertical" size={24} color={Colors.primary} />
+            <Ionicons
+              name="ellipsis-vertical"
+              size={24}
+              color={Colors.primary}
+            />
           </TouchableOpacity>
         </View>
       ),
     });
-  }, [navigation, id]);
+  }, [navigation, group?.name]);
 
   const handleButtonPress = () => {
     buttonRef.current?.measure((fx, fy, width, height, px, py) => {
@@ -38,19 +77,93 @@ export default function GroupDetail() {
     setModalVisible(true);
   };
 
+  const fetchData = useCallback(async () => {
+    if (!groupId) return;
+    try {
+      setError(null);
+      const { data: authData } = await supabase.auth.getUser();
+      const uid = authData.user?.id ?? null;
+      if (!uid) {
+        setError("You are not signed in.");
+        return;
+      }
+
+      const [info, balanceRows] = await Promise.all([
+        getGroupInfo(groupId, uid),
+        getBalances(groupId, uid),
+      ]);
+
+      setGroup(info.group as GroupInfo);
+      setUserExpense(Number(info.userExpense) || 0);
+      setTotalExpense(Number(info.totalExpense) || 0);
+      setExpenses((info.expenses ?? []) as GroupExpense[]);
+      setBalances(balanceRows as GroupBalance[]);
+    } catch (e: any) {
+      setError(e?.message ?? "Unable to load group.");
+    } finally {
+      setLoading(false);
+    }
+  }, [groupId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      setLoading(true);
+      fetchData();
+    }, [fetchData]),
+  );
+
+  if (loading) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={Colors.primary} size="large" />
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.centered}>
+        <Text style={styles.errorText}>{error}</Text>
+        <TouchableOpacity
+          onPress={() => {
+            setLoading(true);
+            fetchData();
+          }}
+          style={styles.retryButton}
+        >
+          <Text style={styles.retryText}>Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <View style={styles.tabContainer}>
-        <TouchableOpacity style={[styles.tab, activeTab === "expenses" && styles.activeTab]} onPress={() => setActiveTab("expenses")}
+        <TouchableOpacity
+          style={[styles.tab, activeTab === "expenses" && styles.activeTab]}
+          onPress={() => setActiveTab("expenses")}
         >
-          <Text style={[styles.tabText, activeTab === "expenses" && styles.activeTabText]}>
+          <Text
+            style={[
+              styles.tabText,
+              activeTab === "expenses" && styles.activeTabText,
+            ]}
+          >
             Expenses
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={[styles.tab, activeTab === "balances" && styles.activeTab]} onPress={() => setActiveTab("balances")}
+        <TouchableOpacity
+          style={[styles.tab, activeTab === "balances" && styles.activeTab]}
+          onPress={() => setActiveTab("balances")}
         >
-          <Text style={[styles.tabText, activeTab === "balances" && styles.activeTabText]}>
+          <Text
+            style={[
+              styles.tabText,
+              activeTab === "balances" && styles.activeTabText,
+            ]}
+          >
             Balances
           </Text>
         </TouchableOpacity>
@@ -59,13 +172,36 @@ export default function GroupDetail() {
       <View style={styles.wrapper}>
         {activeTab === "expenses" ? (
           <View style={styles.expense}>
-            <HeaderExpenses expense={{ my: 190.50, total: 382.50 }} />
-            <ExpensesContent />
-            <AddExpensesButton onPress={() => router.push(`/otherTab/addExpense`)} />
+            <HeaderExpenses
+              expense={{ my: userExpense, total: totalExpense }}
+            />
+            <ExpensesContent
+              expenses={expenses}
+              onPressExpense={(expenseId) => {
+                const expense = expenses.find((e) => e.id === expenseId);
+                router.push({
+                  pathname: "/otherTab/expense-detail",
+                  params: {
+                    id: expenseId,
+                    name: expense?.description ?? "",
+                    amount: String(expense?.amount ?? ""),
+                    payer: expense?.payer?.username ?? "",
+                  },
+                });
+              }}
+            />
+            <AddExpensesButton
+              onPress={() =>
+                router.push({
+                  pathname: "/otherTab/addExpense",
+                  params: { groupId },
+                })
+              }
+            />
           </View>
         ) : (
           <View style={styles.balance}>
-            <FriendScreenExpanButton />
+            <FriendScreenExpanButton groupId={groupId} balances={balances} />
           </View>
         )}
       </View>
@@ -73,8 +209,14 @@ export default function GroupDetail() {
       <EditNDeleteModal
         isVisible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onEdit={() => console.log("Edit pressed")}
-        onDelete={() => console.log("Delete pressed")}
+        onEdit={() => {
+          setModalVisible(false);
+          Alert.alert("Coming soon", "Editing groups is not available yet.");
+        }}
+        onDelete={() => {
+          setModalVisible(false);
+          Alert.alert("Coming soon", "Deleting groups is not available yet.");
+        }}
         position={modalPosition}
       />
     </View>
@@ -84,9 +226,30 @@ export default function GroupDetail() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-
     paddingHorizontal: 16,
     backgroundColor: Colors.background,
+  },
+  centered: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: Colors.background,
+    paddingHorizontal: 24,
+  },
+  errorText: {
+    color: Colors.red,
+    textAlign: "center",
+    marginBottom: 16,
+  },
+  retryButton: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  retryText: {
+    color: Colors.background,
+    fontWeight: "700",
   },
   tabContainer: {
     flexDirection: "row",
@@ -102,7 +265,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 10,
     margin: 6,
-
   },
   activeTab: {
     backgroundColor: Colors.primary,
@@ -121,10 +283,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   expense: {
-    height: '100%',
+    height: "100%",
   },
   balance: {
     flex: 1,
     paddingVertical: 16,
-  }
+  },
 });

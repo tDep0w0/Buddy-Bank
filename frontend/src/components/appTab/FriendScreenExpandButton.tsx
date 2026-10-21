@@ -1,39 +1,53 @@
-import { View, FlatList, StyleSheet } from "react-native";
+import { View, FlatList, StyleSheet, Text } from "react-native";
 import GroupRow from "../appTab/GroupRow";
 import { Colors } from "../../constants/colors";
 import { router } from "expo-router";
 
-type Friend = {
-  id: string;
-  name: string;
-  status: "You are owed" | "You owe" | "Settled up";
-  amount?: number;
-  type: "group" | "friend";
+export type GroupBalance = {
+  balance: number;
+  user: {
+    id: string;
+    username: string;
+    image_url: string | null;
+  };
 };
 
-const mockGroups: Friend[] = [
-  { id: "1", name: "Sarah", status: "You are owed", amount: 70, type: 'friend' },
-  { id: "2", name: "Tom", status: "Settled up", type: 'friend' },
-  { id: "3", name: "Ben", status: "You owe", amount: 200, type: 'friend' },
-  { id: "4", name: "Faith", status: "You are owed", amount: 120, type: 'friend' },
-  { id: "5", name: "Tim", status: "You owe", amount: 10, type: 'friend' },
-  { id: "6", name: "Chole", status: "Settled up", type: 'friend' },
-  { id: "7", name: "Dat", status: "You are owed", amount: 10, type: 'friend' },
-  { id: "8", name: "Tony", status: "Settled up", type: 'friend' },
-];
+type Props = {
+  groupId: string;
+  balances: GroupBalance[];
+};
 
-export default function FriendScreenExpanButton() {
+export default function FriendScreenExpandButton({ groupId, balances }: Props) {
+  const rows = balances.map((b) => ({
+    id: b.user.id,
+    name: b.user.username,
+    status:
+      b.balance > 0
+        ? "You are owed"
+        : b.balance < 0
+          ? "You owe"
+          : "Settled up",
+    amount: Math.abs(Number(b.balance)),
+    type: "friend" as const,
+  }));
+
+  if (rows.length === 0) {
+    return (
+      <View style={styles.emptyContainer}>
+        <Text style={styles.empty}>No balances yet.</Text>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <FlatList
-        data={mockGroups}
+        data={rows}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <GroupRow
             group={item}
-            onPress={() =>
-              router.push(`/otherTab/debtDetail?id=${item.id}`)
-            }
+            onPress={() => router.push(`/otherTab/debtDetail?id=${groupId}`)}
           />
         )}
         showsVerticalScrollIndicator={false}
@@ -46,5 +60,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingBottom: 60,
+  },
+  empty: {
+    color: Colors.textGray,
+    fontSize: 16,
   },
 });
