@@ -22,6 +22,12 @@ export async function getGroups(userId: string, query: string = "") {
 }
 
 export async function getGroupInfo(groupId: string, userId: string) {
+  const groupPromise = supabase
+    .from("group")
+    .select("id, name, image_url")
+    .eq("id", groupId)
+    .single();
+
   const userExpensePromise = supabase
     .from("user_group")
     .select("expense")
@@ -51,13 +57,19 @@ export async function getGroupInfo(groupId: string, userId: string) {
     .eq("group_id", groupId)
     .order("created_at", { ascending: false });
 
-  const [userExpenseResult, totalExpenseResult, expenseResult] =
-    await Promise.all([
-      userExpensePromise,
-      totalExpensePromise,
-      expensePromise,
-    ]);
+  const [
+    groupResult,
+    userExpenseResult,
+    totalExpenseResult,
+    expenseResult,
+  ] = await Promise.all([
+    groupPromise,
+    userExpensePromise,
+    totalExpensePromise,
+    expensePromise,
+  ]);
 
+  if (groupResult.error) throw groupResult.error;
   if (userExpenseResult.error) throw userExpenseResult.error;
   if (totalExpenseResult.error) throw totalExpenseResult.error;
   if (expenseResult.error) throw expenseResult.error;
@@ -70,6 +82,7 @@ export async function getGroupInfo(groupId: string, userId: string) {
   const expenses = expenseResult.data;
 
   return {
+    group: groupResult.data,
     userExpense,
     totalExpense,
     expenses,
