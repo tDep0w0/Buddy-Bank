@@ -37,7 +37,7 @@ export async function signInWithGoogle(): Promise<AuthResult> {
       ? undefined
       : "exp://localhost:19000/--/auth/callback"; // thay bằng scheme của bạn
 
-  const { data, error } = await supabase.auth.signInWithOAuth({
+  const { error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: { redirectTo },
   });
