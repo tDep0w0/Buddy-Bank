@@ -2,7 +2,8 @@
 .env.local
 .env.*.local
 *.env
-! .env.example
+!backend/.env.example
+!frontend/.env.example
 
 # Internal planning docs — never commit
 plan/
