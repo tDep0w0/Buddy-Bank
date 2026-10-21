@@ -27,11 +27,11 @@ export default function FriendRequestRow({
 
       {/* Buttons row */}
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.decline}>
+        <TouchableOpacity style={styles.decline} onPress={onDecline}>
           <Text style={styles.declineText}>Decline</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.accept}>
+        <TouchableOpacity style={styles.accept} onPress={onAccept}>
           <Text style={styles.acceptText}>Accept</Text>
         </TouchableOpacity>
       </View>
