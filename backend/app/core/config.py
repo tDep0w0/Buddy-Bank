@@ -1,5 +1,16 @@
+from supabase import Client, create_client
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from supabase import create_client, Client
+
+_REQUIRED_VARS = (
+    "DB_USER",
+    "DB_PASSWORD",
+    "DB_HOST",
+    "DB_PORT",
+    "DB_NAME",
+    "SUPABASE_URL",
+    "SUPABASE_KEY",
+    "OPENROUTER_API_KEY",
+)
 
 
 class Settings(BaseSettings):
@@ -19,6 +30,17 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
+def _validate_required(settings: Settings) -> None:
+    missing = [name for name in _REQUIRED_VARS if not getattr(settings, name)]
+    if missing:
+        raise RuntimeError(
+            "Missing required environment variables: "
+            + ", ".join(missing)
+            + ". Copy backend/.env.example to backend/.env and fill in the values."
+        )
+
+
 settings = Settings()
+_validate_required(settings)
 
 supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
