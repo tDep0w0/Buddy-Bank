@@ -1,11 +1,35 @@
-import { getGroups } from "@/services/group";
+import { supabase } from "@/services/supabase";
 import { Redirect } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, View } from "react-native";
+import { Colors } from "@/constants/colors";
 
 export default function Index() {
-  useEffect(() => {
-    getGroups("317cd5e2-f688-4267-b46f-6bb14c29316a").then(console.log)
-  }, [])
+  const [hasSession, setHasSession] = useState<boolean | null>(null);
 
-  return <Redirect href="/authTab/login" />;
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setHasSession(!!data.session);
+    });
+  }, []);
+
+  if (hasSession === null) {
+    // Still checking the stored session.
+    return (
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "center",
+          alignItems: "center",
+          backgroundColor: Colors.background,
+        }}
+      >
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
+
+  return (
+    <Redirect href={hasSession ? "/appTab/groupTab" : "/authTab/login"} />
+  );
 }
