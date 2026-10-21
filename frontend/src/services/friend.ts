@@ -108,3 +108,20 @@ export async function postFriendRequest(userId: string, receiverId: string) {
 
   if (error) throw error;
 }
+
+/**
+ * Decline (delete) a pending friend request addressed to `userId`
+ * from `senderId`.
+ */
+export async function declineFriendRequest(
+  userId: string,
+  senderId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("friend_request")
+    .delete()
+    .eq("receiver_id", userId)
+    .eq("sender_id", senderId);
+
+  if (error) throw error;
+}
