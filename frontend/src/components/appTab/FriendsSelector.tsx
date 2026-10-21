@@ -1,82 +1,101 @@
-import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, ScrollView, Image, StyleSheet } from 'react-native';
-import { Colors } from '@/constants/colors'
-import { Ionicons } from '@expo/vector-icons';
+import React from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  ScrollView,
+  Image,
+  StyleSheet,
+} from "react-native";
+import { Colors } from "@/constants/colors";
+import { Ionicons } from "@expo/vector-icons";
 
-type Friend = {
+export type SelectableFriend = {
   id: string;
   name: string;
+  image_url?: string | null;
 };
 
-const mockFriends: Friend[] = [
-  { id: '1', name: 'Thien Xuan Bui' },
-  { id: '2', name: 'Duc Minh Le' },
-  { id: '3', name: 'Hieu Xuan Ho' },
-  { id: '4', name: 'Nam Thanh Nguyen' },
-  { id: '5', name: 'Jason Kelly' },
-  { id: '6', name: 'Alessan Norman' },
-  { id: '7', name: 'Alex Nguyen' },
-  { id: '8', name: 'Peter Ortic' },
-  { id: '9', name: 'Tony Faith' },
-  { id: '10', name: 'Lucci Nguyen' },
-];
+type Props = {
+  friends: SelectableFriend[];
+  selectedIds: string[];
+  onToggle: (id: string) => void;
+  loading?: boolean;
+};
 
-const FriendsSelector = () => {
-  const [selectedFriends, setSelectedFriends] = useState<Friend[]>([]);
+const getFirstName = (name: string) => name.split(" ")[0];
 
-  const toggleSelect = (friend: Friend) => {
-    const isSeleted = selectedFriends.some(f => f.id === friend.id);
-    if (isSeleted) {
-      setSelectedFriends(prev => prev.filter(f => f.id !== friend.id));
-    } else {
-      setSelectedFriends(prev => [...prev, friend]);
-    }
-  };
-
-  const removeSelected = (friend: Friend) => {
-    setSelectedFriends(prev => prev.filter(f => f.id !== friend.id));
-  };
-
-  const getFirstName = (name: string) => {
-    return name.split(' ')[0];
-  };
+const FriendsSelector = ({
+  friends,
+  selectedIds,
+  onToggle,
+  loading,
+}: Props) => {
+  const selectedFriends = friends.filter((f) => selectedIds.includes(f.id));
 
   const renderSelected = () => (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       style={[
-        styles.selectedContainer, 
+        styles.selectedContainer,
         { height: selectedFriends.length > 0 ? 135 : 0 },
-        { paddingTop: selectedFriends.length > 0 ? 5 : 0 }
+        { paddingTop: selectedFriends.length > 0 ? 5 : 0 },
       ]}
     >
-      {selectedFriends.map(friend => (
+      {selectedFriends.map((friend) => (
         <View key={friend.id} style={styles.selectedItem}>
           <View style={styles.avatarWrapper}>
-            <Image source={require('../../../assets/images/default_ava.jpg')} style={styles.avatarSmall} />
-            <TouchableOpacity style={styles.removeIcon} onPress={() => removeSelected(friend)}>
+            <Image
+              source={
+                friend.image_url
+                  ? { uri: friend.image_url }
+                  : require("../../../assets/images/default_ava.jpg")
+              }
+              style={styles.avatarSmall}
+            />
+            <TouchableOpacity
+              style={styles.removeIcon}
+              onPress={() => onToggle(friend.id)}
+            >
               <Ionicons name="close-circle" size={18} color="red" />
             </TouchableOpacity>
           </View>
           <Text style={styles.nameSmall}>{getFirstName(friend.name)}</Text>
         </View>
-
       ))}
     </ScrollView>
   );
 
-  const renderFriend = ({ item }: { item: Friend }) => {
-    const isSelected = selectedFriends.some(f => f.id === item.id);
+  const renderFriend = ({ item }: { item: SelectableFriend }) => {
+    const isSelected = selectedIds.includes(item.id);
     return (
       <TouchableOpacity
         style={[styles.friendItem, isSelected && styles.friendItemSelected]}
-        onPress={() => toggleSelect(item)}
+        onPress={() => onToggle(item.id)}
       >
-        <Image source={require('../../../assets/images/default_ava.jpg')} style={styles.avatar} />
+        <Image
+          source={
+            item.image_url
+              ? { uri: item.image_url }
+              : require("../../../assets/images/default_ava.jpg")
+          }
+          style={styles.avatar}
+        />
         <Text style={styles.name}>{item.name}</Text>
-        <View style={[styles.circle, { backgroundColor: isSelected ? Colors.primary : Colors.background }, { borderColor: isSelected ? Colors.primary : Colors.textGray }]}>
-          {isSelected && <Ionicons name="checkmark" size={25} color={Colors.background} />}
+        <View
+          style={[
+            styles.circle,
+            {
+              backgroundColor: isSelected ? Colors.primary : Colors.background,
+              borderColor: isSelected ? Colors.primary : Colors.textGray,
+            },
+          ]}
+        >
+          {isSelected && (
+            <Ionicons name="checkmark" size={25} color={Colors.background} />
+          )}
         </View>
       </TouchableOpacity>
     );
@@ -86,10 +105,15 @@ const FriendsSelector = () => {
     <View style={styles.container}>
       {renderSelected()}
       <FlatList
-        data={mockFriends}
-        keyExtractor={item => item.id}
+        data={friends}
+        keyExtractor={(item) => item.id}
         renderItem={renderFriend}
         showsVerticalScrollIndicator={false}
+        ListEmptyComponent={
+          <Text style={styles.empty}>
+            {loading ? "Loading friends..." : "You have no friends to add yet."}
+          </Text>
+        }
       />
     </View>
   );
@@ -100,20 +124,20 @@ export default FriendsSelector;
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    width: '93%',
-    alignSelf: 'center',
+    width: "93%",
+    alignSelf: "center",
   },
   selectedContainer: {
-    flexDirection: 'row',
+    flexDirection: "row",
     marginStart: 6,
   },
   selectedItem: {
-    alignItems: 'center',
-    position: 'relative',
+    alignItems: "center",
+    position: "relative",
     marginEnd: 30,
   },
   avatarWrapper: {
-    position: 'relative',
+    position: "relative",
   },
   avatarSmall: {
     width: 70,
@@ -125,19 +149,19 @@ const styles = StyleSheet.create({
   nameSmall: {
     fontSize: 16,
     marginTop: 4,
-    color: 'white',
-    textAlign: 'center',
+    color: "white",
+    textAlign: "center",
   },
   removeIcon: {
-    position: 'absolute',
+    position: "absolute",
     top: -5,
     right: -5,
-    backgroundColor: 'white',
+    backgroundColor: "white",
     borderRadius: 10,
   },
   friendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 12,
     marginBottom: 10,
   },
@@ -156,8 +180,8 @@ const styles = StyleSheet.create({
   name: {
     flex: 1,
     fontSize: 18,
-    color: 'white',
-    fontWeight: '500',
+    color: "white",
+    fontWeight: "500",
   },
   circle: {
     width: 30,
@@ -167,6 +191,9 @@ const styles = StyleSheet.create({
     borderColor: Colors.textGray,
     marginRight: 12,
   },
+  empty: {
+    color: Colors.textGray,
+    textAlign: "center",
+    paddingTop: 24,
+  },
 });
-
-

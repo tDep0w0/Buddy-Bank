@@ -1,37 +1,158 @@
-import React, { useState } from 'react';
-import { View, TextInput, StyleSheet, Text } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  View,
+  TextInput,
+  StyleSheet,
+  Text,
+  Pressable,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import { Stack, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Colors } from "../../constants/colors";
-import GroupPhotoPicker from "@/components/appTab/GroupPhotoPicker";
 import GroupNameInput from "@/components/appTab/GroupNameInput";
-import FriendsSelector from "@/components/appTab/FriendsSelector";
-
+import FriendsSelector, {
+  SelectableFriend,
+} from "@/components/appTab/FriendsSelector";
+import { supabase } from "@/services/supabase";
+import { getFriends } from "@/services/friend";
+import { postGroup } from "@/services/group";
 
 const CreateGroup = () => {
+  const [userId, setUserId] = useState<string | null>(null);
   const [groupName, setGroupName] = useState<string>("");
+  const [friends, setFriends] = useState<SelectableFriend[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
+  const [loadingFriends, setLoadingFriends] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUserId(data.user?.id ?? null);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    let mounted = true;
+    (async () => {
+      try {
+        setLoadingFriends(true);
+        const rows = await getFriends(userId);
+        if (!mounted) return;
+        const mapped: SelectableFriend[] = rows.map((f: any) => ({
+          id: f.id,
+          name: f.realname?.trim() ? f.realname : f.username,
+          image_url: f.image_url ?? null,
+        }));
+        setFriends(mapped);
+      } catch (e: any) {
+        Alert.alert(
+          "Unable to load friends",
+          e?.message ?? "An error has occurred.",
+        );
+      } finally {
+        if (mounted) setLoadingFriends(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [userId]);
+
+  const filteredFriends = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return friends;
+    return friends.filter((f) => f.name.toLowerCase().includes(q));
+  }, [friends, search]);
+
+  const toggleFriend = useCallback((id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }, []);
+
+  const handleCreate = useCallback(async () => {
+    if (!userId || submitting) return;
+    if (!groupName.trim()) {
+      Alert.alert("Group name required", "Please enter a group name.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const groupId = await postGroup(
+        userId,
+        groupName.trim(),
+        "",
+        selectedIds,
+      );
+      router.replace({
+        pathname: "/otherTab/groupDetail",
+        params: { id: String(groupId) },
+      });
+    } catch (e: any) {
+      Alert.alert(
+        "Unable to create group",
+        e?.message ?? "An error has occurred.",
+      );
+      setSubmitting(false);
+    }
+  }, [userId, submitting, groupName, selectedIds]);
 
   return (
     <View style={styles.container}>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <Pressable onPress={handleCreate} disabled={submitting}>
+              <Text
+                style={{
+                  color: submitting ? Colors.textGray : Colors.primary,
+                  fontSize: 18,
+                  fontWeight: "600",
+                }}
+              >
+                {submitting ? "Creating..." : "Create"}
+              </Text>
+            </Pressable>
+          ),
+        }}
+      />
+
       <View style={styles.header}>
-        <View style={{ flex: 3, justifyContent: 'center', alignItems: 'center' }}>
-          <GroupPhotoPicker avatarUrl={undefined} onChangeAvatar={() => { }} />
-        </View>
-        <View style={{ flex: 7, justifyContent: 'center', alignItems: 'center' }}>
-          <GroupNameInput value={groupName} onChange={setGroupName} />
-        </View>
+        <GroupNameInput value={groupName} onChange={setGroupName} />
       </View>
 
-      <View style={{ position: "relative", width: "90%", height: 75,  }}>
-        <Ionicons name="search" size={24} color={Colors.textGray} style={{ position: "absolute", top: "22%", left: 16, zIndex: 1 }} />
+      <View style={{ position: "relative", width: "90%", height: 75 }}>
+        <Ionicons
+          name="search"
+          size={24}
+          color={Colors.textGray}
+          style={{ position: "absolute", top: "22%", left: 16, zIndex: 1 }}
+        />
         <TextInput
           placeholder="Search friend by name"
           placeholderTextColor={Colors.textGray}
           style={styles.search}
+          value={search}
+          onChangeText={setSearch}
         />
       </View>
-      
-      <FriendsSelector/>
+
+      {loadingFriends ? (
+        <ActivityIndicator color={Colors.primary} style={{ marginTop: 16 }} />
+      ) : (
+        <FriendsSelector
+          friends={filteredFriends}
+          selectedIds={selectedIds}
+          onToggle={toggleFriend}
+          loading={loadingFriends}
+        />
+      )}
     </View>
   );
 };
@@ -47,7 +168,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 18,
-    width: "95%"
+    width: "95%",
+    justifyContent: "center",
   },
   search: {
     borderWidth: 1,
