@@ -1,46 +1,147 @@
-import { View, Text, StyleSheet, TextInput, FlatList } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { Colors } from "../../../constants/colors";
 import CustomButton from "../../../components/appTab/Button_friendsTab_add";
+import { supabase } from "@/services/supabase";
+import { searchUsers, UserSearchResult } from "@/services/api";
+import { postFriendRequest } from "@/services/friend";
 
-const USERS = [
-  { id: "1", name: "Jane Cooper", status: "add" },
-  { id: "2", name: "Jane Miller", status: "sent" },
-  { id: "3", name: "Janet Foster", status: "add" },
-  { id: "4", name: "Theresa Webb", status: "friends" },
-];
+type ResultUI = UserSearchResult & {
+  sending?: boolean;
+};
 
 export default function AddFriendScreen() {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [results, setResults] = useState<ResultUI[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUserId(data.user?.id ?? null);
+    });
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(query.trim()), 400);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const runSearch = useCallback(async (q: string) => {
+    if (q.length < 2) {
+      setResults([]);
+      setSearched(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const users = await searchUsers(q);
+      setResults(users as ResultUI[]);
+      setSearched(true);
+    } catch (e: any) {
+      Alert.alert("Search failed", e?.message ?? "Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    runSearch(debounced);
+  }, [debounced, runSearch]);
+
+  const handleAdd = async (item: ResultUI) => {
+    if (!userId) return;
+    setResults((prev) =>
+      prev.map((r) => (r.id === item.id ? { ...r, sending: true } : r)),
+    );
+    try {
+      await postFriendRequest(userId, item.id);
+      setResults((prev) =>
+        prev.map((r) =>
+          r.id === item.id ? { ...r, status: "requested", sending: false } : r,
+        ),
+      );
+    } catch (e: any) {
+      Alert.alert("Unable to send request", e?.message ?? "Please try again.");
+      setResults((prev) =>
+        prev.map((r) => (r.id === item.id ? { ...r, sending: false } : r)),
+      );
+    }
+  };
+
+  const renderButton = (item: ResultUI) => {
+    const type =
+      item.status === "friend"
+        ? "Friends"
+        : item.status === "requested"
+        ? "Sent"
+        : "Add";
+
+    return (
+      <CustomButton
+        type={type}
+        disabled={type !== "Add" || !!item.sending}
+        onPress={() => handleAdd(item)}
+      />
+    );
+  };
+
   return (
     <View style={styles.container}>
       <TextInput
-        placeholder="Search"
+        placeholder="Search by name or username"
         placeholderTextColor="#999"
         style={styles.search}
+        value={query}
+        onChangeText={setQuery}
+        autoCapitalize="none"
+        returnKeyType="search"
       />
 
-      <FlatList
-        data={USERS}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <Text style={styles.name}>{item.name}</Text>
+      {loading ? (
+        <ActivityIndicator color={Colors.primary} style={{ marginTop: 16 }} />
+      ) : (
+        <FlatList
+          data={results}
+          keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 24, flexGrow: 1 }}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <View style={styles.info}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>
+                    {(item.realname || item.username || "?").charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.name}>
+                    {item.realname || item.username}
+                  </Text>
+                  <Text style={styles.username}>@{item.username}</Text>
+                </View>
+              </View>
 
-            <CustomButton
-              type={
-                item.status === "add"
-                  ? "Add"
-                  : item.status === "sent"
-                  ? "Sent"
-                  : "Friends"
-              }
-              onPress={() => {
-                /* Handle button press */
-                console.log("Pressed ", item.name);
-              }}
-              />
-          </View>
-        )}
-      />
+              {renderButton(item)}
+            </View>
+          )}
+          ListEmptyComponent={
+            searched && debounced.length >= 2 ? (
+              <Text style={styles.empty}>No users found.</Text>
+            ) : null
+          }
+        />
+      )}
     </View>
   );
 }
@@ -67,8 +168,38 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
+  info: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    marginRight: 8,
+  },
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "#22c55e",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  avatarText: {
+    color: "white",
+    fontWeight: "700",
+  },
   name: {
     color: "white",
     fontSize: 16,
+    fontWeight: "600",
+  },
+  username: {
+    color: "#9ca3af",
+    fontSize: 13,
+    marginTop: 2,
+  },
+  empty: {
+    color: Colors.textGray,
+    textAlign: "center",
+    paddingTop: 24,
   },
 });

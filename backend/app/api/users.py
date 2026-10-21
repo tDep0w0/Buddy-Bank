@@ -26,7 +26,7 @@ async def search(q: str = Query(..., min_length=1), authorization: str = Header(
     except Exception:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
-    return search_user(user_id=user_id, q=q)
+    return await search_user(user_id=user_id, q=q)
 
 
 @router.post("/")

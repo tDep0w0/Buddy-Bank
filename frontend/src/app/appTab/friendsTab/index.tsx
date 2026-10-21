@@ -120,7 +120,7 @@ export default function FriendsScreen() {
           style={{ position: "absolute", top: "22%", left: 16, zIndex: 1 }}
         />
         <TextInput
-          placeholder="Search by name or email"
+          placeholder="Search by name or username"
           placeholderTextColor={Colors.textGray}
           style={styles.search}
           value={search}

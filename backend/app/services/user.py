@@ -19,6 +19,7 @@ async def search_user(user_id: str, q: str, table: str = "user"):
     users = (
         supabase.table(table)
         .select("id, realname, username, image_url")
+        .neq("id", user_id)
         .or_(f"username.ilike.%{query}%,realname.ilike.%{query}%")
         .limit(20)
         .execute()
