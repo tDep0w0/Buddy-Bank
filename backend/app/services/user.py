@@ -44,7 +44,6 @@ async def search_user(user_id: str, q: str, table: str = "user"):
     requests = (
         supabase.table("friend_request")
         .select("sender_id, receiver_id")
-        .eq("is_pending", True)
         .or_(f"sender_id.eq.{user_id},receiver_id.eq.{user_id}")
         .execute()
         .data

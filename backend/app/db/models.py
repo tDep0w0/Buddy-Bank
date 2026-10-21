@@ -566,7 +566,12 @@ class FriendRequest(Base):
             ["sender_id"], ["user.id"], name="friend_request_sender_id_fkey"
         ),
         PrimaryKeyConstraint("sender_id", "receiver_id", name="friend_request_pkey"),
-        Index("unique_friend_request_pair", postgresql_include=[], unique=True),
+        Index(
+            "unique_friend_request_pair",
+            "sender_id",
+            "receiver_id",
+            unique=True,
+        ),
     )
 
     sender_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
