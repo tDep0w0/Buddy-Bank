@@ -11,6 +11,7 @@ of your project, **in order**, after the base schema (tables) already exists.
 | `001_add_expense_created_by.sql` | 4 | Prepared migration: nullable `expense.created_by` FK with index |
 | `002_expense_money_numeric.sql` | 4 | Prepared migration: monetary columns to `NUMERIC(12,2)` with transactional preflight |
 | `002_expense_money_numeric_reconciliation.sql` | 4 | Prepared read-only report function for reviewing inconsistent historical ledger data |
+| `003_protect_financial_history_on_account_deletion.sql` | 4 | Prepared FK protection against account-deletion cascades (requires lead approval) |
 
 Each script is idempotent where possible (`CREATE OR REPLACE`,
 `DROP FUNCTION IF EXISTS`, `CREATE OR REPLACE TRIGGER`).
@@ -35,7 +36,10 @@ to any remote Supabase database during local development. Apply order:
 4. Apply `002_expense_money_numeric.sql` during a maintenance window. It takes
    table locks, re-runs aggregate preflights and converts inside one transaction;
    deploy the Decimal-based backend in the same window.
-5. Regenerate `frontend/src/types/database.ts` from the live database after both
+5. Apply `003_protect_financial_history_on_account_deletion.sql` only after the
+   account-deletion policy in `docs/account-deletion-policy.md` is approved.
+   This is a protective FK change, not a deletion endpoint.
+6. Regenerate `frontend/src/types/database.ts` from the live database after both
    migrations are applied. The current `created_by` addition in that file is
    marked manual/pending regeneration. TypeScript `number` is for transport and
    display only, never money arithmetic.

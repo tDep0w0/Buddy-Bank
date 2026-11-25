@@ -359,3 +359,41 @@ def test_monetary_orm_columns_are_numeric_decimal(model, column):
     assert isinstance(orm_type, Numeric)
     assert (orm_type.precision, orm_type.scale) == (12, 2)
     assert orm_type.asdecimal is True
+
+
+@pytest.mark.parametrize(
+    "model, constraint_name",
+    [
+        (DBDebt, "debts_borrower_id_fkey"),
+        (DBDebt, "debts_lender_id_fkey"),
+        (DBExpense, "expenses_payer_id_fkey"),
+        (DBExpenseSplit, "expense_splits_user_id_fkey"),
+        (DBUserGroup, "user_group_user_id_fkey"),
+    ],
+)
+def test_financial_foreign_keys_restrict_profile_deletion(model, constraint_name):
+    constraint = next(
+        fk
+        for fk in model.__table__.foreign_key_constraints
+        if fk.name == constraint_name
+    )
+
+    assert constraint.ondelete == "RESTRICT"
+
+
+def test_creator_foreign_key_keeps_legacy_set_null_policy():
+    from app.db.models import User as DBUser
+
+    profile_fk = next(
+        fk
+        for fk in DBUser.__table__.foreign_key_constraints
+        if fk.name == "users_id_fkey"
+    )
+    creator_fk = next(
+        fk
+        for fk in DBExpense.__table__.foreign_key_constraints
+        if fk.name == "expenses_created_by_fkey"
+    )
+
+    assert profile_fk.ondelete == "CASCADE"
+    assert creator_fk.ondelete == "SET NULL"

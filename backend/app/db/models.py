@@ -302,6 +302,8 @@ t_pg_stat_statements_info = Table(
 # public.user (User). SQLAlchemy emits SAWarning about implicitly combining the
 # two created_at columns; investigated in plan/EXPENSE-BACKEND-REPORT.md. Do not
 # change the inheritance mapping without verifying the live database schema.
+# Financial FKs to public.user use ON DELETE RESTRICT to match prepared
+# migration 003; see docs/account-deletion-policy.md for the full policy.
 class User(Users):
     __tablename__ = "user"
     __table_args__ = (
@@ -389,7 +391,7 @@ class Debt(Base):
         ForeignKeyConstraint(
             ["borrower_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="debts_borrower_id_fkey",
         ),
@@ -403,7 +405,7 @@ class Debt(Base):
         ForeignKeyConstraint(
             ["lender_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="debts_lender_id_fkey",
         ),
@@ -469,7 +471,7 @@ class Expense(Base):
         ForeignKeyConstraint(
             ["payer_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="expenses_payer_id_fkey",
         ),
@@ -643,7 +645,7 @@ class UserGroup(Base):
         ForeignKeyConstraint(
             ["user_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="user_group_user_id_fkey",
         ),
@@ -752,7 +754,7 @@ class ExpenseSplit(Base):
         ForeignKeyConstraint(
             ["user_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="expense_splits_user_id_fkey",
         ),
