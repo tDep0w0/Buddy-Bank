@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -88,9 +89,11 @@ class FakeResult:
 class FakeSession:
     """SQL-aware double: authorization SQL still executes; no DB guarantees."""
 
-    def __init__(self, memberships, stored_expenses):
+    def __init__(self, memberships, stored_expenses, context_sequence=None):
         self.memberships = memberships
         self.stored_expenses = stored_expenses
+        self.context_sequence = context_sequence
+        self.context_reads = 0
         self.query_log: list[str] = []
         self.params_log: list[dict] = []
         self.for_update_calls = 0
@@ -120,7 +123,12 @@ class FakeSession:
 
         if "expense_context_id" in bound:
             self.query_log.append("expense_context")
-            context = self.stored_expenses.get(bound["expense_context_id"])
+            if self.context_sequence is not None:
+                index = min(self.context_reads, len(self.context_sequence) - 1)
+                context = self.context_sequence[index]
+            else:
+                context = self.stored_expenses.get(bound["expense_context_id"])
+            self.context_reads += 1
             if context is None:
                 return FakeResult()
             row = (
@@ -158,6 +166,21 @@ def _session(
         else {}
     )
     return FakeSession(memberships, stored_expenses)
+
+
+def _context(
+    group_id: UUID,
+    *,
+    created_by: UUID | None = USER_ID,
+    payer_id: UUID = USER_ID,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=EXPENSE_ID,
+        group_id=group_id,
+        payer_id=payer_id,
+        amount=Decimal("10.00"),
+        created_by=created_by,
+    )
 
 
 @pytest.fixture
@@ -591,6 +614,87 @@ def test_update_owner_calls_accounting_service(
     assert session.query_log.index("advisory_lock") < session.query_log.index(
         "lock_members"
     )
+
+
+def test_mutation_reloads_expense_context_after_lock_and_rejects_stale_group(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    session = _session({GROUP_A, GROUP_B}, GROUP_A)
+    session.context_sequence = [
+        _context(GROUP_A),
+        _context(GROUP_B),
+    ]
+    update_mock = AsyncMock(return_value=_expense_read())
+    delete_mock = AsyncMock(return_value=True)
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+    monkeypatch.setattr(expenses, "delete_expense", delete_mock)
+
+    response = make_expenses_client(session).put(
+        f"/api/expenses/{EXPENSE_ID}", json=_payload(), headers=AUTH_HEADERS
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Expense not found"
+    assert session.context_reads == 2
+    update_mock.assert_not_awaited()
+    delete_mock.assert_not_awaited()
+
+
+def test_mutation_authorizes_creator_from_fresh_context(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    session = _session({GROUP_A}, GROUP_A)
+    session.context_sequence = [
+        _context(GROUP_A, created_by=USER_ID),
+        _context(GROUP_A, created_by=MEMBER_ID),
+    ]
+    update_mock = AsyncMock(return_value=_expense_read())
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+
+    response = make_expenses_client(session).put(
+        f"/api/expenses/{EXPENSE_ID}", json=_payload(), headers=AUTH_HEADERS
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Only the expense creator may modify this expense"
+    assert session.context_reads == 2
+    update_mock.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        _payload(payer_id=FOREIGN_ID),
+        _payload(splits=[_split(FOREIGN_ID, 10.0)]),
+        _payload(
+            splits=[_split(FOREIGN_ID, 10.0)],
+            items=[
+                {
+                    "name": "coffee",
+                    "price": 10.0,
+                    "splits": [_split(FOREIGN_ID, 10.0)],
+                }
+            ],
+        ),
+    ],
+    ids=["foreign-payer", "foreign-top-level-split", "foreign-item-split"],
+)
+def test_update_rejects_foreign_participants_before_mutation(
+    make_expenses_client, patch_supabase, monkeypatch, payload
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    update_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+
+    response = make_expenses_client(_session({GROUP_A}, GROUP_A)).put(
+        f"/api/expenses/{EXPENSE_ID}", json=payload, headers=AUTH_HEADERS
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Expense participant is not a member of this group"
+    update_mock.assert_not_awaited()
 
 
 def test_delete_owner_calls_accounting_service(

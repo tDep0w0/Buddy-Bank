@@ -90,13 +90,16 @@ async def update_expense_route(
     expense_data: ExpenseCreate = Body(...),
     db: AsyncSession = Depends(get_db),
 ):
-    context, _ = await require_write_context(db, current_user.id, expense_id)
+    context, member_ids = await require_write_context(
+        db, current_user.id, expense_id
+    )
     require_expense_owner(context, current_user.id)
     if expense_data.group_id != context.group_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cross-group expense reassignment is not allowed",
         )
+    validate_participants(expense_data, member_ids)
 
     try:
         updated = await update_expense(expense_id, expense_data, db)

@@ -10,8 +10,9 @@ Lock acquisition order for every financial mutation (create/update/delete):
    This is the single common serialization point; no caller/membership row is
    locked before it.
 2. Lock all ``user_group`` rows for that group ordered by ``user_id``.
-3. Re-validate actor membership and all financial participants from the locked
-   member set, inside the same transaction.
+3. Reload the expense context and re-validate existence, group, creator,
+   actor membership and all financial participants from the locked database
+   state inside the same transaction.
 4. Perform accounting and release all locks only at ``get_db`` commit/rollback.
 
 Read-only routes do not call ``FOR UPDATE``. On request-by-ID routes, absence and
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Iterable
 
 from fastapi import HTTPException, status
@@ -48,7 +50,7 @@ class ExpenseContext:
     id: uuid.UUID
     group_id: uuid.UUID
     payer_id: uuid.UUID
-    amount: float
+    amount: Decimal
     created_by: uuid.UUID | None
 
 
@@ -118,7 +120,10 @@ async def load_expense_context(
         DBExpense.amount,
         DBExpense.created_by,
     ).where(DBExpense.id == bindparam("expense_context_id"))
-    result = await db.execute(stmt, {"expense_context_id": expense_id})
+    result = await db.execute(
+        stmt.execution_options(populate_existing=True),
+        {"expense_context_id": expense_id},
+    )
     row = result.first()
     if row is None:
         return None
@@ -168,13 +173,21 @@ async def require_write_context(
 ) -> tuple[ExpenseContext, set[uuid.UUID]]:
     """Authorize mutation under the common lock; hide foreign-group existence."""
 
-    context = await load_expense_context(db, expense_id)
-    if context is None:
+    pre_lock_context = await load_expense_context(db, expense_id)
+    if pre_lock_context is None:
         raise _not_found()
 
-    await acquire_financial_group_lock(db, context.group_id)
-    member_ids = await locked_group_member_ids(db, context.group_id)
-    if actor_id not in member_ids:
+    await acquire_financial_group_lock(db, pre_lock_context.group_id)
+    member_ids = await locked_group_member_ids(db, pre_lock_context.group_id)
+
+    # Never authorize a mutation from the pre-lock snapshot. Another writer may
+    # have changed the group, creator or existence while this request waited.
+    context = await load_expense_context(db, expense_id)
+    if (
+        context is None
+        or context.group_id != pre_lock_context.group_id
+        or actor_id not in member_ids
+    ):
         raise _not_found()
     return context, member_ids
 
@@ -207,5 +220,3 @@ def require_expense_owner(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the expense creator may modify this expense",
         )
-
-
