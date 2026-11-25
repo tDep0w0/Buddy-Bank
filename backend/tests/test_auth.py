@@ -288,7 +288,7 @@ def test_expense_routes_require_auth(expenses_client, method, path, kwargs):
     assert response.headers["www-authenticate"] == 'Bearer error="invalid_request"'
 
 
-def test_expenses_router_is_not_mounted_in_main_app():
+def test_expenses_router_is_mounted_in_main_app():
     paths = [getattr(route, "path", "") for route in main_app.routes]
 
-    assert not any(path.startswith("/api/expenses") for path in paths)
+    assert any(path.startswith("/api/expenses") for path in paths)

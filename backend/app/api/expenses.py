@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from app.api.deps import AuthenticatedUser, get_current_user
-from app.services.expense import (
-    add_expense,
-    get_expense,
-    update_expense as update_expense_service,
-    delete_expense as delete_expense_service,
+from app.api.expense_guards import (
+    get_authorized_expense,
+    mutation_disabled,
+    require_group_member,
 )
+from app.services.expense import add_expense, get_expense
 from app.schemas.expense import ExpenseCreate, ExpenseRead
 from app.db.deps import get_db
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,20 +16,23 @@ router = APIRouter(tags=["expenses"])
 
 @router.post("/", response_model=ExpenseRead)
 async def create_expense(
-    _current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     expense: ExpenseCreate = Body(...),
     db: AsyncSession = Depends(get_db),
 ):
-    new_expense = await add_expense(expense, db)
-    return new_expense
+    await require_group_member(
+        db, current_user.id, expense.group_id, lock=True
+    )
+    return await add_expense(expense, db)
 
 
 @router.get("/{expense_id}", response_model=ExpenseRead)
 async def read_expense(
-    _current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     expense_id: uuid.UUID = ...,
     db: AsyncSession = Depends(get_db),
 ):
+    await get_authorized_expense(db, current_user.id, expense_id, lock=True)
     expense = await get_expense(expense_id, db)
     if not expense:
         raise HTTPException(
@@ -40,28 +43,27 @@ async def read_expense(
 
 @router.put("/{expense_id}", response_model=ExpenseRead)
 async def update_expense(
-    _current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     expense_id: uuid.UUID = ...,
     expense_data: ExpenseCreate = Body(...),
     db: AsyncSession = Depends(get_db),
 ):
-    updated_expense = await update_expense_service(expense_id, expense_data, db)
-    if not updated_expense:
+    stored_expense = await get_authorized_expense(
+        db, current_user.id, expense_id, lock=True
+    )
+    if expense_data.group_id != stored_expense.group_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found"
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cross-group expense reassignment is not allowed",
         )
-    return updated_expense
+    raise mutation_disabled()
 
 
 @router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_expense(
-    _current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     expense_id: uuid.UUID = ...,
     db: AsyncSession = Depends(get_db),
 ):
-    success = await delete_expense_service(expense_id, db)
-    if not success:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found"
-        )
-    return None
+    await get_authorized_expense(db, current_user.id, expense_id, lock=True)
+    raise mutation_disabled()
