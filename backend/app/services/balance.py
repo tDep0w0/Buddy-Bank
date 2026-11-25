@@ -74,12 +74,13 @@ async def apply_expense(
     if not updates:
         return
 
+    # Use the Core table so SQLAlchemy executemany treats each parameter dict as
+    # a parameter set instead of an ORM per-row update keyed by the composite PK.
     stmt = (
-        update(UserGroup)
+        update(UserGroup.__table__)
         .where(UserGroup.group_id == bindparam("b_group_id"))
         .where(UserGroup.user_id == bindparam("b_user_id"))
         .values(balance=bindparam("b_balance"), expense=bindparam("b_expense"))
-        .execution_options(synchronize_session=False)
     )
     await db.execute(stmt, updates)
 

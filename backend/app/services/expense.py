@@ -229,7 +229,16 @@ async def delete_expense(expense_id: uuid.UUID, db: AsyncSession) -> bool:
         old_contribution.group_id, old_contribution.member_expenses(sign=-1), db
     )
 
-    await db.delete(db_expense)
+    # Core deletes let the database cascade from expense to its children. An
+    # ORM delete would first null the FK on the eagerly loaded child objects,
+    # which fails their NOT NULL constraints before the cascade can run.
+    await db.execute(
+        delete(DBExpenseSplit.__table__).where(DBExpenseSplit.expense_id == expense_id)
+    )
+    await db.execute(
+        delete(DBReceiptItem.__table__).where(DBReceiptItem.expense_id == expense_id)
+    )
+    await db.execute(delete(DBExpense.__table__).where(DBExpense.id == expense_id))
     await db.flush()
     await refresh_debt(old_contribution.group_id, db)
     return True
@@ -253,11 +262,13 @@ async def update_expense(
     )
     await apply_expense(old_contribution.group_id, combined_deltas, db)
 
+    # Core deletes avoid ORM session synchronization nulling the FK on the
+    # eagerly loaded detail objects while their rows are being replaced.
     await db.execute(
-        delete(DBExpenseSplit).where(DBExpenseSplit.expense_id == expense_id)
+        delete(DBExpenseSplit.__table__).where(DBExpenseSplit.expense_id == expense_id)
     )
     await db.execute(
-        delete(DBReceiptItem).where(DBReceiptItem.expense_id == expense_id)
+        delete(DBReceiptItem.__table__).where(DBReceiptItem.expense_id == expense_id)
     )
 
     # created_by and group_id are deliberately immutable.

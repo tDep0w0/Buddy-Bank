@@ -1,95 +1,488 @@
-"""Prepared PostgreSQL integration tests. NOT EXECUTED in this workspace.
+"""Production-path PostgreSQL integration tests.
 
-These tests require an isolated local PostgreSQL database whose DSN is supplied
-via ``BUDDY_BANK_TEST_DATABASE_URL``. No such database was available here, so
-pytest skips the whole module. Passing these tests is NOT claimed.
+These tests exercise the real expense router, services, ORM mappings and SQL
+migrations against a disposable isolated PostgreSQL database. They refuse to
+connect to a non-loopback host or a database whose name does not start with
+``buddy_bank_test``. When no DSN is configured they are skipped, and a skip is
+never reported as a pass.
 
-They intentionally use real SQL transactions and advisory locks. FakeSession
-unit tests in ``tests/test_accounting.py`` do not prove locking, rollback,
-cascades or isolation.
+Run with:
+  cd backend
+  BUDDY_BANK_TEST_DATABASE_URL='postgresql+asyncpg://postgres:test_password@127.0.0.1:55432/buddy_bank_test' \
+    ./venv/bin/python -m pytest tests/integration -q -ra -W default
 """
 
-import os
-import uuid
+from __future__ import annotations
 
+import uuid
+from decimal import Decimal
+
+import asyncpg
 import pytest
 
-pytestmark = [
-    pytest.mark.postgres_integration,
-    pytest.mark.skipif(
-        not os.getenv("BUDDY_BANK_TEST_DATABASE_URL"),
-        reason="isolated local PostgreSQL test database not configured",
-    ),
-]
+from app.api import expense_guards as guards
+from tests.integration.conftest import (
+    apply_sql_file,
+    make_expense_client,
+    reset_schema,
+)
+
+pytestmark = [pytest.mark.postgres_integration, pytest.mark.asyncio]
+
+A = uuid.UUID("11111111-1111-4111-8111-111111111111")
+B = uuid.UUID("22222222-2222-4222-8222-222222222222")
+C = uuid.UUID("33333333-3333-4333-8333-333333333333")
+GROUP = uuid.UUID("44444444-4444-4444-8444-444444444444")
+EXPENSE = uuid.UUID("55555555-5555-4555-8555-555555555555")
+ITEM_ONE = uuid.UUID("66666666-6666-4666-8666-666666666666")
+ITEM_TWO = uuid.UUID("77777777-7777-4777-8777-777777777777")
+SPLIT_TOP_B = uuid.UUID("88888888-8888-4888-8888-888888888888")
+SPLIT_TOP_C = uuid.UUID("99999999-9999-4999-8999-999999999999")
+SPLIT_ITEM_B = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+SPLIT_ITEM_C = uuid.UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
 
-async def _connect():
-    asyncpg = pytest.importorskip("asyncpg")
-    return await asyncpg.connect(os.environ["BUDDY_BANK_TEST_DATABASE_URL"])
+async def _seed_identity(conn: asyncpg.Connection) -> None:
+    await conn.executemany(
+        "insert into auth.users (id, email) values ($1, $2)",
+        [(user_id, f"{user_id}@example.com") for user_id in (A, B, C)],
+    )
+    await conn.executemany(
+        'insert into public."user" (id, username, realname) values ($1, $2, $3)',
+        [(A, "alice", "Alice"), (B, "bob", "Bob"), (C, "carol", "Carol")],
+    )
+    await conn.execute(
+        'insert into public."group" (id, name) values ($1, $2)', GROUP, "Trip"
+    )
 
 
-def _keys(group_id: uuid.UUID) -> tuple[int, int]:
-    from app.api.expense_guards import _advisory_lock_keys
+async def _seed_members(conn: asyncpg.Connection) -> None:
+    await conn.executemany(
+        "insert into public.user_group (user_id, group_id, balance, expense) "
+        "values ($1, $2, 0, 0)",
+        [(user_id, GROUP) for user_id in (A, B, C)],
+    )
 
-    return _advisory_lock_keys(group_id)
+
+async def _setup_post_migration(conn: asyncpg.Connection) -> None:
+    await apply_sql_file(conn, "001_add_expense_created_by.sql")
+    await apply_sql_file(conn, "002_expense_money_numeric.sql")
+    await apply_sql_file(conn, "003_protect_financial_history_on_account_deletion.sql")
+    await _seed_identity(conn)
+    await _seed_members(conn)
 
 
-@pytest.mark.asyncio
-async def test_same_group_advisory_lock_serializes_writers():
-    """Two writers for one group must not hold the lock simultaneously."""
+def _payload(
+    *,
+    payer: uuid.UUID = A,
+    amount: str = "10.00",
+    splits=None,
+    items=None,
+) -> dict:
+    return {
+        "payer_id": str(payer),
+        "group_id": str(GROUP),
+        "amount": amount,
+        "description": "shared taxi",
+        "category": "transport",
+        "splits": splits
+        if splits is not None
+        else [{"user_id": str(B), "amount": "10.00"}],
+        "items": items,
+    }
 
-    import asyncio
 
-    group_id = uuid.uuid4()
-    keys = _keys(group_id)
-    first, second = await _connect(), await _connect()
-    acquired = asyncio.Event()
-    try:
-        async with first.transaction():
-            await first.execute("SELECT pg_advisory_xact_lock($1, $2)", *keys)
-            acquired.set()
+async def _money_columns(conn: asyncpg.Connection) -> list[tuple[str, str, int | None, int | None]]:
+    rows = await conn.fetch(
+        """
+        select table_name, column_name, numeric_precision, numeric_scale
+          from information_schema.columns
+         where table_schema = 'public'
+           and ((table_name = 'expense' and column_name = 'amount')
+             or (table_name = 'receipt_item' and column_name = 'price')
+             or (table_name = 'expense_split' and column_name = 'amount')
+             or (table_name = 'user_group' and column_name in ('balance', 'expense'))
+             or (table_name = 'debt' and column_name = 'amount'))
+         order by table_name, column_name
+        """
+    )
+    return [
+        (row["table_name"], row["column_name"], row["numeric_precision"], row["numeric_scale"])
+        for row in rows
+    ]
 
-            async def wait_for_second():
-                async with second.transaction():
-                    await second.execute(
-                        "SELECT pg_advisory_xact_lock($1, $2)", *keys
+
+async def _balances(conn: asyncpg.Connection) -> dict[uuid.UUID, Decimal]:
+    rows = await conn.fetch(
+        "select user_id, balance from public.user_group where group_id = $1", GROUP
+    )
+    return {row["user_id"]: row["balance"] for row in rows}
+
+
+async def test_migration_001_and_002_accept_consistent_ledger(pg, session_factory):
+    # Seed the pre-migration double-precision schema with values whose rounded
+    # totals already satisfy every accounting invariant.
+    await _seed_identity(pg)
+    await pg.execute(
+        "insert into public.user_group (user_id, group_id, balance, expense) values "
+        "($1,$2,10.00,0.00), ($3,$2,-6.00,6.00), ($4,$2,-4.00,4.00)",
+        A,
+        GROUP,
+        B,
+        C,
+    )
+    await pg.execute(
+        "insert into public.expense (id, group_id, payer_id, amount, category, description) "
+        "values ($1,$2,$3,10.004,'fd','legacy')",
+        EXPENSE,
+        GROUP,
+        A,
+    )
+    await pg.executemany(
+        "insert into public.receipt_item (id, expense_id, name, price) values ($1,$2,$3,$4)",
+        [(ITEM_ONE, EXPENSE, "one", 6.004), (ITEM_TWO, EXPENSE, "two", 4.00)],
+    )
+    await pg.executemany(
+        "insert into public.expense_split "
+        "(id, expense_id, receipt_item_id, user_id, amount) values ($1,$2,$3,$4,$5)",
+        [
+            (SPLIT_TOP_B, EXPENSE, None, B, 6.00),
+            (SPLIT_TOP_C, EXPENSE, None, C, 4.00),
+            (SPLIT_ITEM_B, EXPENSE, ITEM_ONE, B, 6.00),
+            (SPLIT_ITEM_C, EXPENSE, ITEM_TWO, C, 4.00),
+        ],
+    )
+    await pg.executemany(
+        "insert into public.debt "
+        "(group_id, lender_id, borrower_id, amount, is_paid) values ($1,$2,$3,$4,$5)",
+        [
+            (GROUP, A, B, 6.00, False),
+            (GROUP, A, C, 4.00, False),
+            (GROUP, C, B, 1.00, True),
+        ],
+    )
+
+    await apply_sql_file(pg, "001_add_expense_created_by.sql")
+    await apply_sql_file(pg, "002_expense_money_numeric.sql")
+
+    columns = await _money_columns(pg)
+    assert len(columns) == 6
+    assert all(precision == 12 and scale == 2 for _, _, precision, scale in columns)
+
+    stored_amount = await pg.fetchval("select amount from public.expense where id = $1", EXPENSE)
+    assert isinstance(stored_amount, Decimal)
+    assert stored_amount == Decimal("10.00")
+    assert sum((await _balances(pg)).values(), Decimal("0.00")) == Decimal("0.00")
+
+
+async def test_migration_002_rejects_inconsistent_ledger_without_conversion(pg):
+    await _seed_identity(pg)
+    await pg.execute(
+        "insert into public.user_group (user_id, group_id, balance, expense) values "
+        "($1,$2,10.00,0.00), ($3,$2,-6.00,6.00), ($4,$2,-4.00,4.00)",
+        A,
+        GROUP,
+        B,
+        C,
+    )
+    await pg.execute(
+        "insert into public.expense (id, group_id, payer_id, amount, category, description) "
+        "values ($1,$2,$3,10.00,'fd','legacy')",
+        EXPENSE,
+        GROUP,
+        A,
+    )
+    await pg.executemany(
+        "insert into public.expense_split "
+        "(id, expense_id, receipt_item_id, user_id, amount) values ($1,$2,$3,$4,$5)",
+        [
+            (SPLIT_TOP_B, EXPENSE, None, B, 5.00),  # Deliberate 1.00 mismatch.
+            (SPLIT_TOP_C, EXPENSE, None, C, 4.00),
+        ],
+    )
+    await pg.executemany(
+        "insert into public.debt "
+        "(group_id, lender_id, borrower_id, amount, is_paid) values ($1,$2,$3,$4,$5)",
+        [(GROUP, A, B, 6.00, False), (GROUP, A, C, 4.00, False)],
+    )
+    await apply_sql_file(pg, "001_add_expense_created_by.sql")
+
+    with pytest.raises(asyncpg.PostgresError, match="disagree with top-level splits"):
+        await apply_sql_file(pg, "002_expense_money_numeric.sql")
+    await pg.execute("rollback")
+
+    columns = await _money_columns(pg)
+    assert all(precision == 53 and scale is None for _, _, precision, scale in columns)
+    assert await pg.fetchval("select amount from public.expense where id = $1", EXPENSE) == 10.00
+
+
+async def test_decimal_persistence_and_response_transport(pg, session_factory):
+    await _setup_post_migration(pg)
+    payload = _payload(
+        amount="12.34",
+        splits=[{"user_id": str(B), "amount": "5.00"}, {"user_id": str(C), "amount": "7.34"}],
+        items=[
+            {
+                "name": "shared",
+                "price": "12.34",
+                "splits": [
+                    {"user_id": str(B), "amount": "5.00"},
+                    {"user_id": str(C), "amount": "7.34"},
+                ],
+            }
+        ],
+    )
+
+    async with make_expense_client(session_factory, A) as client:
+        response = await client.post("/api/expenses/", json=payload)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["amount"] == "12.34"
+    assert body["items"][0]["price"] == "12.34"
+    assert body["created_by"] == str(A)
+
+    expense_id = uuid.UUID(body["id"])
+    stored = await pg.fetchrow(
+        "select amount, created_by from public.expense where id = $1", expense_id
+    )
+    assert isinstance(stored["amount"], Decimal)
+    assert stored["amount"] == Decimal("12.34")
+    assert stored["created_by"] == A
+    assert await pg.fetchval(
+        "select price from public.receipt_item where expense_id = $1", expense_id
+    ) == Decimal("12.34")
+    assert await _balances(pg) == {A: Decimal("12.34"), B: Decimal("-5.00"), C: Decimal("-7.34")}
+
+
+async def test_create_update_delete_apply_single_cent_ledger(pg, session_factory):
+    await _setup_post_migration(pg)
+
+    async with make_expense_client(session_factory, A) as client:
+        created = await client.post("/api/expenses/", json=_payload(amount="10.00"))
+        assert created.status_code == 200, created.text
+        expense_id = uuid.UUID(created.json()["id"])
+
+        updated = await client.put(
+            f"/api/expenses/{expense_id}",
+            json=_payload(amount="4.00", splits=[{"user_id": str(C), "amount": "4.00"}]),
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["amount"] == "4.00"
+        assert updated.json()["created_by"] == str(A)
+        assert await _balances(pg) == {
+            A: Decimal("4.00"),
+            B: Decimal("0.00"),
+            C: Decimal("-4.00"),
+        }
+
+        deleted = await client.delete(f"/api/expenses/{expense_id}")
+
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert await pg.fetchval("select count(*) from public.expense") == 0
+    assert await pg.fetchval("select count(*) from public.expense_split") == 0
+    assert await _balances(pg) == {A: Decimal("0.00"), B: Decimal("0.00"), C: Decimal("0.00")}
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = false") == 0
+
+
+async def test_paid_debt_conflict_rolls_back_every_financial_write(pg, session_factory):
+    await _setup_post_migration(pg)
+    await pg.execute(
+        "insert into public.debt "
+        "(group_id, lender_id, borrower_id, amount, is_paid) values ($1,$2,$3,$4,true)",
+        GROUP,
+        A,
+        B,
+        Decimal("5.00"),
+    )
+
+    async with make_expense_client(session_factory, A) as client:
+        response = await client.post(
+            "/api/expenses/",
+            json=_payload(
+                amount="5.00", splits=[{"user_id": str(B), "amount": "5.00"}]
+            ),
+        )
+
+    assert response.status_code == 409, response.text
+    assert "paid debt rows" in response.json()["detail"]
+    assert await pg.fetchval("select count(*) from public.expense") == 0
+    assert await pg.fetchval("select count(*) from public.expense_split") == 0
+    assert await _balances(pg) == {A: Decimal("0.00"), B: Decimal("0.00"), C: Decimal("0.00")}
+    assert await pg.fetchval(
+        "select count(*) from public.debt where is_paid = true and amount = 5.00"
+    ) == 1
+
+
+async def test_concurrent_creates_serialize_group_balances(pg, session_factory):
+    await _setup_post_migration(pg)
+
+    async def create(actor, payer, debtor, amount):
+        async with make_expense_client(session_factory, actor) as client:
+            return await client.post(
+                "/api/expenses/",
+                json=_payload(
+                    payer=payer,
+                    amount=amount,
+                    splits=[{"user_id": str(debtor), "amount": amount}],
+                ),
+            )
+
+    first, second = await __import__("asyncio").gather(
+        create(A, A, B, "3.00"),
+        create(B, B, A, "2.00"),
+    )
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert await pg.fetchval("select count(*) from public.expense") == 2
+    assert await _balances(pg) == {A: Decimal("1.00"), B: Decimal("-1.00"), C: Decimal("0.00")}
+
+
+async def test_concurrent_update_and_delete_leave_consistent_ledger(pg, session_factory):
+    await _setup_post_migration(pg)
+
+    async with make_expense_client(session_factory, A) as client:
+        created = await client.post("/api/expenses/", json=_payload(amount="10.00"))
+        expense_id = uuid.UUID(created.json()["id"])
+
+        async def update():
+            async with make_expense_client(session_factory, A) as update_client:
+                return await update_client.put(
+                    f"/api/expenses/{expense_id}",
+                    json=_payload(
+                        amount="4.00",
+                        splits=[{"user_id": str(B), "amount": "4.00"}],
+                    ),
+                )
+
+        async def delete():
+            async with make_expense_client(session_factory, A) as delete_client:
+                return await delete_client.delete(f"/api/expenses/{expense_id}")
+
+        updated, deleted = await __import__("asyncio").gather(update(), delete())
+
+    assert updated.status_code in (200, 404), updated.text
+    assert deleted.status_code == 204, deleted.text
+    assert await pg.fetchval("select count(*) from public.expense") == 0
+    assert await _balances(pg) == {A: Decimal("0.00"), B: Decimal("0.00"), C: Decimal("0.00")}
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = false") == 0
+
+
+async def test_membership_revocation_race_uses_shared_lock_protocol(
+    pg, session_factory, test_database_url
+):
+    await _setup_post_migration(pg)
+
+    async def revoke_b() -> str | None:
+        connection = await asyncpg.connect(
+            test_database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+        )
+        try:
+            high, low = guards._advisory_lock_keys(GROUP)
+            async with connection.transaction():
+                await connection.execute(
+                    "select pg_advisory_xact_lock($1, $2)", high, low
+                )
+                members = await connection.fetch(
+                    "select user_id, balance, expense from public.user_group "
+                    "where group_id = $1 order by user_id for update",
+                    GROUP,
+                )
+                row = next(row for row in members if row["user_id"] == B)
+                if row["balance"] == 0 and row["expense"] == 0:
+                    await connection.execute(
+                        "delete from public.user_group where group_id = $1 and user_id = $2",
+                        GROUP,
+                        B,
                     )
-                    return True
+                    return "deleted"
+                return "retained-nonzero-ledger"
+        finally:
+            await connection.close()
 
-            with pytest.raises(asyncio.TimeoutError):
-                await asyncio.wait_for(wait_for_second(), timeout=0.25)
-            assert acquired.is_set()
-    finally:
-        await first.close()
-        await second.close()
+    async def create_as_b():
+        async with make_expense_client(session_factory, B) as client:
+            return await client.post(
+                "/api/expenses/",
+                json=_payload(
+                    payer=B,
+                    amount="5.00",
+                    splits=[{"user_id": str(A), "amount": "5.00"}],
+                ),
+            )
 
+    created, revocation = await __import__("asyncio").gather(create_as_b(), revoke_b())
 
-@pytest.mark.asyncio
-async def test_rolled_back_mutation_leaves_no_partial_accounting():
-    """Real PostgreSQL rollback must remove all balance/debt writes."""
-
-    conn = await _connect()
-    marker = uuid.uuid4().hex[:8]
-    table = f"tmp_rollback_probe_{marker}"
-    try:
-        await conn.execute(f"create temporary table {table} (id text primary key)")
-        with pytest.raises(RuntimeError):
-            async with conn.transaction():
-                await conn.execute(f"insert into {table} (id) values ('partial')")
-                raise RuntimeError("simulate post-accounting failure")
-        assert await conn.fetchval(f"select count(*) from {table}") == 0
-    finally:
-        await conn.close()
+    assert created.status_code in (200, 403), created.text
+    assert revocation in ("deleted", "retained-nonzero-ledger")
+    assert await pg.fetchval("select count(*) from public.expense") == (1 if created.status_code == 200 else 0)
+    assert sum((await _balances(pg)).values(), Decimal("0.00")) == Decimal("0.00")
 
 
-@pytest.mark.asyncio
-async def test_concurrent_creates_and_membership_revocation_are_serialized():
-    """Prepared scenario: revoke membership while a create holds the group lock.
+async def test_owner_is_revalidated_against_fresh_context_after_lock(
+    pg, session_factory, monkeypatch, test_database_url
+):
+    await _setup_post_migration(pg)
 
-    Requires the real expense/user_group schema and ``001``/``002`` migrations.
-    A create must re-check membership after the advisory lock and deterministic
-    membership row locks; a concurrent revocation must not leave an outstanding
-    balance for a removed member.
-    """
+    async with make_expense_client(session_factory, A) as client:
+        created = await client.post("/api/expenses/", json=_payload(amount="10.00"))
+    expense_id = uuid.UUID(created.json()["id"])
 
-    pytest.skip("requires seeded PostgreSQL schema and concurrent API clients")
+    original_load = guards.load_expense_context
+    calls = 0
+
+    async def stale_first_read(db, requested_id):
+        nonlocal calls
+        context = await original_load(db, requested_id)
+        if calls == 0:
+            calls += 1
+            connection = await asyncpg.connect(
+                test_database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+            )
+            try:
+                await connection.execute(
+                    "update public.expense set created_by = $1 where id = $2",
+                    B,
+                    expense_id,
+                )
+            finally:
+                await connection.close()
+        return context
+
+    monkeypatch.setattr(guards, "load_expense_context", stale_first_read)
+
+    async with make_expense_client(session_factory, A) as client:
+        response = await client.put(
+            f"/api/expenses/{expense_id}",
+            json=_payload(amount="4.00", splits=[{"user_id": str(B), "amount": "4.00"}]),
+        )
+
+    assert calls == 1
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Only the expense creator may modify this expense"
+    assert await pg.fetchval("select amount from public.expense where id = $1", expense_id) == Decimal("10.00")
+
+
+async def test_protective_fk_blocks_account_deletion_with_financial_history(
+    pg, session_factory
+):
+    await _setup_post_migration(pg)
+
+    async with make_expense_client(session_factory, A) as client:
+        created = await client.post("/api/expenses/", json=_payload(amount="10.00"))
+    assert created.status_code == 200, created.text
+    expense_id = uuid.UUID(created.json()["id"])
+
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        await pg.execute("delete from auth.users where id = $1", A)
+
+    assert await pg.fetchval("select count(*) from public.expense where id = $1", expense_id) == 1
+    assert await pg.fetchval("select count(*) from public.expense_split where expense_id = $1", expense_id) == 1
+    assert await pg.fetchval("select count(*) from public.user_group where user_id = $1", A) == 1
+
+    # A profile with no financial references can still actually be deleted.
+    await pg.execute("delete from public.user_group where user_id = $1", C)
+    await pg.execute("delete from auth.users where id = $1", C)
+    assert await pg.fetchval('select count(*) from public."user" where id = $1', C) == 0
