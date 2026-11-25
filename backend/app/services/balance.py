@@ -8,6 +8,7 @@ no locking of its own and never commits; ``get_db`` owns the transaction.
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import bindparam, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +16,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import UserGroup
 from app.schemas.balance import MemberExpense
 from app.services.accounting import AccountingInvariantError, ExpenseValidationError
-from app.services.money import to_db_number, to_money
+from app.services.money import MonetaryValueError, to_money
+
+
+def _cumulative_money(stored: object, delta: Decimal, field: str) -> Decimal:
+    """Add a signed delta to a stored cent value without leaving Decimal."""
+
+    try:
+        current = to_money(
+            stored, field=field, allow_zero=True, allow_negative=True
+        )
+        return to_money(
+            current + delta, field=field, allow_zero=True, allow_negative=True
+        )
+    except MonetaryValueError as exc:
+        raise ExpenseValidationError(
+            f"{field} exceeds NUMERIC(12,2) after a cumulative update"
+        ) from exc
 
 
 async def apply_expense(
@@ -43,13 +60,11 @@ async def apply_expense(
         {
             "b_group_id": group_id,
             "b_user_id": member.user_id,
-            "b_balance": to_db_number(
-                to_money(member.balance, field="stored balance", allow_zero=True, allow_negative=True)
-                + delta_map[member.user_id].balance
+            "b_balance": _cumulative_money(
+                member.balance, delta_map[member.user_id].balance, "member balance"
             ),
-            "b_expense": to_db_number(
-                to_money(member.expense, field="stored expense", allow_zero=True, allow_negative=True)
-                + delta_map[member.user_id].expense
+            "b_expense": _cumulative_money(
+                member.expense, delta_map[member.user_id].expense, "member expense"
             ),
         }
         for member in members

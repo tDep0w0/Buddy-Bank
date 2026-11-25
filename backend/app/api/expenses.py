@@ -12,7 +12,8 @@ from app.api.expense_guards import (
 from app.db.deps import get_db
 from app.schemas.expense import ExpenseCreate, ExpenseRead
 from app.services.accounting import ExpenseValidationError
-from app.services.debt import DebtRefreshConflict
+from app.services.debt import DebtBalanceInvariantError, DebtRefreshConflict
+from app.services.money import MonetaryValueError
 from app.services.expense import (
     add_expense,
     delete_expense,
@@ -33,11 +34,19 @@ def _not_found() -> HTTPException:
 
 def _invalid_request(exc: ExpenseValidationError) -> HTTPException:
     return HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
     )
 
 
-def _debt_conflict(exc: DebtRefreshConflict) -> HTTPException:
+def _monetary_error(exc: MonetaryValueError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+    )
+
+
+def _debt_conflict(
+    exc: DebtRefreshConflict | DebtBalanceInvariantError,
+) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
@@ -55,8 +64,10 @@ async def create_expense(
         return await add_expense(expense, current_user.id, db)
     except ExpenseValidationError as exc:
         raise _invalid_request(exc) from exc
-    except DebtRefreshConflict as exc:
+    except (DebtRefreshConflict, DebtBalanceInvariantError) as exc:
         raise _debt_conflict(exc) from exc
+    except MonetaryValueError as exc:
+        raise _monetary_error(exc) from exc
 
 
 @router.get("/{expense_id}", response_model=ExpenseRead)
@@ -91,8 +102,10 @@ async def update_expense_route(
         updated = await update_expense(expense_id, expense_data, db)
     except ExpenseValidationError as exc:
         raise _invalid_request(exc) from exc
-    except DebtRefreshConflict as exc:
+    except (DebtRefreshConflict, DebtBalanceInvariantError) as exc:
         raise _debt_conflict(exc) from exc
+    except MonetaryValueError as exc:
+        raise _monetary_error(exc) from exc
 
     if updated is None:
         raise _not_found()
@@ -110,8 +123,10 @@ async def delete_expense_route(
 
     try:
         deleted = await delete_expense(expense_id, db)
-    except DebtRefreshConflict as exc:
+    except (DebtRefreshConflict, DebtBalanceInvariantError) as exc:
         raise _debt_conflict(exc) from exc
+    except MonetaryValueError as exc:
+        raise _monetary_error(exc) from exc
 
     if not deleted:
         raise _not_found()

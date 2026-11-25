@@ -17,9 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Debt, UserGroup
 from app.services.accounting import DebtObligation
-from app.services.money import ZERO, to_db_number, to_money
+from app.services.money import ZERO, to_money
 
-EPSILON = Decimal("0.005")  # balances are canonical cents
+
+class DebtBalanceInvariantError(RuntimeError):
+    """A group's stored balances do not sum to zero before debt rebuild."""
 
 
 class DebtRefreshConflict(RuntimeError):
@@ -49,15 +51,22 @@ def compute_debt_obligations(
 
     debtors: list[dict[str, object]] = []
     creditors: list[dict[str, object]] = []
+    balances: list[Decimal] = []
 
     for member in members:
         balance = to_money(
             member.balance, field="member balance", allow_zero=True, allow_negative=True
         )
-        if balance < -EPSILON:
+        balances.append(balance)
+        if balance < ZERO:
             debtors.append({"user_id": member.user_id, "amount": -balance})
-        elif balance > EPSILON:
+        elif balance > ZERO:
             creditors.append({"user_id": member.user_id, "amount": balance})
+
+    if sum(balances, ZERO) != ZERO:
+        raise DebtBalanceInvariantError(
+            "cannot rebuild debts: group balances do not sum to zero"
+        )
 
     debtors.sort(key=lambda item: (-item["amount"], str(item["user_id"])))
     creditors.sort(key=lambda item: (-item["amount"], str(item["user_id"])))
@@ -140,7 +149,9 @@ async def refresh_debt(group_id: uuid.UUID, db: AsyncSession) -> None:
                     group_id=group_id,
                     borrower_id=obligation.borrower_id,
                     lender_id=obligation.lender_id,
-                    amount=to_db_number(obligation.amount),
+                    amount=to_money(
+                        obligation.amount, field="debt amount", allow_zero=True
+                    ),
                     is_paid=False,
                 )
                 for obligation in obligations

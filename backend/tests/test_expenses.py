@@ -14,7 +14,8 @@ from app.db.deps import get_db
 from app.db.models import ExpenseCategory
 from app.main import app as main_app
 from app.schemas.expense import ExpenseRead
-from app.services.debt import DebtRefreshConflict
+from app.services.debt import DebtBalanceInvariantError, DebtRefreshConflict
+from app.services.money import MonetaryValueError
 
 USER_ID = UUID("11111111-1111-4111-8111-111111111111")
 MEMBER_ID = UUID("55555555-5555-4555-8555-555555555555")
@@ -289,6 +290,38 @@ def test_create_expense_rejects_invalid_money(
 
     assert response.status_code == 422
     add_mock.assert_not_awaited()
+
+
+def test_create_expense_rejects_context_precision_amount(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json={**_payload(), "amount": "1e26"},
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 422
+    add_mock.assert_not_awaited()
+
+
+def test_monetary_service_error_maps_to_422(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock(side_effect=MonetaryValueError("cumulative overflow"))
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/", json=_payload(), headers=AUTH_HEADERS
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "cumulative overflow"
 
 
 def test_create_expense_rejects_negative_split(
@@ -591,6 +624,23 @@ def test_paid_debt_conflict_returns_409(
 
     assert response.status_code == 409
     assert "paid debt rows" in response.json()["detail"]
+
+
+def test_debt_balance_invariant_returns_409(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    update_mock = AsyncMock(
+        side_effect=DebtBalanceInvariantError("group balances do not sum to zero")
+    )
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+
+    response = make_expenses_client(_session({GROUP_A}, GROUP_A)).put(
+        f"/api/expenses/{EXPENSE_ID}", json=_payload(), headers=AUTH_HEADERS
+    )
+
+    assert response.status_code == 409
+    assert "sum to zero" in response.json()["detail"]
 
 
 def test_expense_router_mounted_in_main_app_with_bearer_security():

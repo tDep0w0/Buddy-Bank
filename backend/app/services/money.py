@@ -1,9 +1,8 @@
 """Canonical money representation and deterministic allocation helpers.
 
-All accounting arithmetic in this module uses :class:`decimal.Decimal`. The
-currently deployed database columns are ``double precision`` until migration
-``002_expense_money_numeric.sql`` is applied, so ``to_db_number`` converts only
-at the ORM boundary. Amounts are quantized to cents before conversion.
+All accounting arithmetic and database persistence use :class:`decimal.Decimal`.
+The ORM mappings require migration ``002_expense_money_numeric.sql`` to be
+applied before deployment; values are quantized to exact cents here.
 """
 
 from __future__ import annotations
@@ -26,7 +25,14 @@ class AccountingInvariantError(RuntimeError):
 
 
 def quantize_money(value: Decimal) -> Decimal:
-    return value.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+    """Quantize a finite Decimal to exact cents with deterministic rounding."""
+
+    try:
+        return value.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+    except InvalidOperation as exc:
+        # Decimal context precision can be exceeded by very large exponents
+        # before the caller reaches the range check in ``to_money``.
+        raise MonetaryValueError("money value is outside the supported range") from exc
 
 
 def to_money(
@@ -51,10 +57,17 @@ def to_money(
     if not parsed.is_finite():
         raise MonetaryValueError(f"{field} must be finite")
 
+    # Reject out-of-range magnitudes before quantize(): Decimal("1e26") has a
+    # quantized exponent that exceeds the default context precision and would
+    # otherwise escape as a raw InvalidOperation instead of a validation error.
+    if abs(parsed) > MAX_MONEY:
+        raise MonetaryValueError(f"{field} exceeds the supported range")
+
     quantized = quantize_money(parsed)
     if strict_decimals and parsed != quantized:
         raise MonetaryValueError("must not have sub-cent precision")
     if abs(quantized) > MAX_MONEY:
+        # ROUND_HALF_UP can push a sub-cent value over NUMERIC(12,2).
         raise MonetaryValueError(f"{field} exceeds the supported range")
 
     if not allow_zero and quantized == ZERO:
@@ -65,12 +78,6 @@ def to_money(
     return quantized
 
 
-def to_db_number(value: object) -> float:
-    """Convert canonical money to the legacy ``double precision`` ORM type."""
-
-    return float(to_money(value, field="database money", allow_zero=True, allow_negative=True))
-
-
 def allocate_evenly(
     amount: Decimal, user_ids: Sequence[uuid.UUID]
 ) -> list[tuple[uuid.UUID, Decimal]]:
@@ -79,6 +86,8 @@ def allocate_evenly(
     canonical = to_money(amount, field="amount")
     if not user_ids:
         raise MonetaryValueError("at least one participant is required")
+    if len(set(user_ids)) != len(user_ids):
+        raise MonetaryValueError("each participant must appear only once")
 
     total_cents = int(canonical / MONEY_QUANTUM)
     base_cents, remainder = divmod(total_cents, len(user_ids))

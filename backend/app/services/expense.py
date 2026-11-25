@@ -33,7 +33,7 @@ from app.services.accounting import (
 )
 from app.services.balance import apply_expense
 from app.services.debt import refresh_debt
-from app.services.money import to_db_number, to_money
+from app.services.money import to_money
 
 
 def _expense_query():
@@ -67,7 +67,7 @@ async def _load_expense(
 
 
 def _db_money(value: object, field: str) -> object:
-    """Serialize canonical cents into schema fields (float today, Decimal later)."""
+    """Normalize a stored NUMERIC value into canonical cents for response DTOs."""
 
     return to_money(value, field=field, allow_zero=True)
 
@@ -154,7 +154,7 @@ async def _persist_details(
             DBReceiptItem(
                 expense_id=db_expense.id,
                 name=item.name,
-                price=to_db_number(item.price),
+                price=to_money(item.price, field="item price"),
             )
             for item in expense_data.items
         ]
@@ -165,7 +165,7 @@ async def _persist_details(
         DBExpenseSplit(
             expense_id=db_expense.id,
             user_id=split.user_id,
-            amount=to_db_number(split.amount),
+            amount=to_money(split.amount, field="split amount"),
         )
         for split in expense_data.splits
     ]
@@ -175,7 +175,7 @@ async def _persist_details(
                 expense_id=db_expense.id,
                 receipt_item_id=db_item.id,
                 user_id=split.user_id,
-                amount=to_db_number(split.amount),
+                amount=to_money(split.amount, field="item split amount"),
             )
             for split in item.splits
         )
@@ -196,7 +196,7 @@ async def add_expense(
         group_id=expense_data.group_id,
         created_by=creator_id,
         receipt_image_url=expense_data.receipt_image_url,
-        amount=to_db_number(contribution.amount),
+        amount=to_money(contribution.amount, field="expense amount"),
         description=expense_data.description,
         category=expense_data.category,
     )
@@ -263,7 +263,7 @@ async def update_expense(
     # created_by and group_id are deliberately immutable.
     db_expense.payer_id = expense_data.payer_id
     db_expense.receipt_image_url = expense_data.receipt_image_url
-    db_expense.amount = to_db_number(new_contribution.amount)
+    db_expense.amount = to_money(new_contribution.amount, field="expense amount")
     db_expense.description = expense_data.description
     db_expense.category = expense_data.category
     await db.flush()

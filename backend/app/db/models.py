@@ -2,6 +2,7 @@ from typing import Optional
 import datetime
 import enum
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -415,7 +416,7 @@ class Debt(Base):
     group_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     lender_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    amount: Mapped[float] = mapped_column(Double(53), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     is_paid: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -426,7 +427,7 @@ class Debt(Base):
         group_id: uuid.UUID | str,
         lender_id: uuid.UUID | str,
         borrower_id: uuid.UUID | str,
-        amount: float,
+        amount: Decimal,
         is_paid: bool = False,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
@@ -492,7 +493,7 @@ class Expense(Base):
     group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     payer_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
-    amount: Mapped[float] = mapped_column(Double(53), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     category: Mapped[ExpenseCategory] = mapped_column(
         Enum(
             ExpenseCategory,
@@ -510,7 +511,7 @@ class Expense(Base):
         *,
         group_id: uuid.UUID | str,
         payer_id: uuid.UUID | str,
-        amount: float,
+        amount: Decimal,
         category: ExpenseCategory | str = ExpenseCategory.GENERAL,
         description: Optional[str] = None,
         receipt_image_url: Optional[str] = None,
@@ -651,11 +652,15 @@ class UserGroup(Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     group_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    balance: Mapped[float] = mapped_column(
-        Double(53), nullable=False, server_default=text("'0'::double precision")
+    balance: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2, asdecimal=True),
+        nullable=False,
+        server_default=text("'0.00'::numeric(12,2)"),
     )
-    expense: Mapped[float] = mapped_column(
-        Double(53), nullable=False, server_default=text("'0'::double precision")
+    expense: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2, asdecimal=True),
+        nullable=False,
+        server_default=text("'0.00'::numeric(12,2)"),
     )
 
     def __init__(
@@ -663,8 +668,8 @@ class UserGroup(Base):
         *,
         user_id: uuid.UUID | str,
         group_id: uuid.UUID | str,
-        balance: float = 0.0,
-        expense: float = 0.0,
+        balance: Decimal = Decimal("0.00"),
+        expense: Decimal = Decimal("0.00"),
     ) -> None:
         self.user_id = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(user_id)
         self.group_id = (
@@ -697,7 +702,7 @@ class ReceiptItem(Base):
         Uuid, nullable=False, server_default=text("gen_random_uuid()")
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    price: Mapped[float] = mapped_column(Double(53), nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
@@ -707,7 +712,7 @@ class ReceiptItem(Base):
         *,
         expense_id: uuid.UUID | str,
         name: str,
-        price: float,
+        price: Decimal,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
@@ -756,7 +761,7 @@ class ExpenseSplit(Base):
 
     expense_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    amount: Mapped[float] = mapped_column(Double(53), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
@@ -770,7 +775,7 @@ class ExpenseSplit(Base):
         *,
         expense_id: uuid.UUID | str,
         user_id: uuid.UUID | str,
-        amount: float,
+        amount: Decimal,
         receipt_item_id: Optional[uuid.UUID | str] = None,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
