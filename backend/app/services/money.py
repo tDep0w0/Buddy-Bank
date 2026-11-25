@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Iterable, Mapping, Sequence
+from typing import Mapping, Sequence
 
 MONEY_QUANTUM = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -35,6 +35,7 @@ def to_money(
     field: str = "amount",
     allow_zero: bool = False,
     allow_negative: bool = False,
+    strict_decimals: bool = False,
 ) -> Decimal:
     """Parse, validate and quantize a monetary value to canonical cents."""
 
@@ -51,6 +52,8 @@ def to_money(
         raise MonetaryValueError(f"{field} must be finite")
 
     quantized = quantize_money(parsed)
+    if strict_decimals and parsed != quantized:
+        raise MonetaryValueError("must not have sub-cent precision")
     if abs(quantized) > MAX_MONEY:
         raise MonetaryValueError(f"{field} exceeds the supported range")
 

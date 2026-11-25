@@ -4,11 +4,12 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from supabase import AuthApiError
 
 from app.api import expenses
+from app.api.expense_guards import validate_participants
 from app.db.deps import get_db
 from app.db.models import ExpenseCategory
 from app.main import app as main_app
@@ -272,6 +273,41 @@ def test_create_expense_rejects_client_supplied_creator(
     add_mock.assert_not_awaited()
 
 
+@pytest.mark.parametrize("bad_amount", [-1, 0, "NaN", "10.001"])
+def test_create_expense_rejects_invalid_money(
+    make_expenses_client, patch_supabase, monkeypatch, bad_amount
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json={**_payload(), "amount": bad_amount},
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 422
+    add_mock.assert_not_awaited()
+
+
+def test_create_expense_rejects_negative_split(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json=_payload(splits=[_split(USER_ID, -10.0)]),
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 422
+    add_mock.assert_not_awaited()
+
+
 def test_create_expense_rejects_foreign_payer(
     make_expenses_client, patch_supabase, monkeypatch
 ):
@@ -327,8 +363,25 @@ def test_create_expense_rejects_foreign_item_split(
         headers=AUTH_HEADERS,
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 422
     add_mock.assert_not_awaited()
+
+
+def test_validate_participants_directly_rejects_foreign_item_split():
+    payload = SimpleNamespace(
+        payer_id=USER_ID,
+        splits=[SimpleNamespace(user_id=USER_ID, amount=10.0)],
+        items=[
+            SimpleNamespace(
+                splits=[SimpleNamespace(user_id=FOREIGN_ID, amount=10.0)]
+            )
+        ],
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        validate_participants(payload, {USER_ID, MEMBER_ID})
+
+    assert exc_info.value.status_code == 403
 
 
 def test_create_expense_allows_payer_different_and_not_in_splits(

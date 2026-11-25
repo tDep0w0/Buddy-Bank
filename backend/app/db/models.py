@@ -297,6 +297,10 @@ t_pg_stat_statements_info = Table(
 )
 
 
+# NOTE: this joined-table mapping intentionally covers auth.users (Users) and
+# public.user (User). SQLAlchemy emits SAWarning about implicitly combining the
+# two created_at columns; investigated in plan/EXPENSE-BACKEND-REPORT.md. Do not
+# change the inheritance mapping without verifying the live database schema.
 class User(Users):
     __tablename__ = "user"
     __table_args__ = (
