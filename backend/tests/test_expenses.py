@@ -8,13 +8,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from supabase import AuthApiError
 
-import app.services.expense as expense_service
 from app.api import expenses
-from app.api.expense_guards import MUTATION_DISABLED_DETAIL
 from app.db.deps import get_db
 from app.db.models import ExpenseCategory
 from app.main import app as main_app
 from app.schemas.expense import ExpenseRead
+from app.services.debt import DebtRefreshConflict
 
 USER_ID = UUID("11111111-1111-4111-8111-111111111111")
 MEMBER_ID = UUID("55555555-5555-4555-8555-555555555555")
@@ -405,8 +404,8 @@ def test_mutation_on_nonexistent_expense_returns_404(
     patch_supabase(lambda token: _valid_supabase_response())
     update_mock = AsyncMock()
     delete_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "update_expense", update_mock)
-    monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+    monkeypatch.setattr(expenses, "delete_expense", delete_mock)
 
     client = make_expenses_client(_session({GROUP_A}))
     kwargs = {"json": _payload()} if method == "put" else {}
@@ -426,8 +425,8 @@ def test_mutation_foreign_group_expense_returns_generic_404(
     patch_supabase(lambda token: _valid_supabase_response())
     update_mock = AsyncMock()
     delete_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "update_expense", update_mock)
-    monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+    monkeypatch.setattr(expenses, "delete_expense", delete_mock)
 
     client = make_expenses_client(_session({GROUP_A}, GROUP_B))
     kwargs = {"json": _payload()} if method == "put" else {}
@@ -447,7 +446,7 @@ def test_update_lock_order_and_cross_group_attempt_rejected(
     patch_supabase(lambda token: _valid_supabase_response())
     session = _session({GROUP_A, GROUP_B}, GROUP_A)
     update_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "update_expense", update_mock)
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
 
     response = make_expenses_client(session).put(
         f"/api/expenses/{EXPENSE_ID}",
@@ -471,8 +470,8 @@ def test_non_creator_mutations_are_forbidden(
     patch_supabase(lambda token: _valid_supabase_response())
     update_mock = AsyncMock()
     delete_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "update_expense", update_mock)
-    monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+    monkeypatch.setattr(expenses, "delete_expense", delete_mock)
 
     client = make_expenses_client(
         _session({GROUP_A}, GROUP_A, created_by=creator)
@@ -488,36 +487,57 @@ def test_non_creator_mutations_are_forbidden(
     delete_mock.assert_not_awaited()
 
 
-def test_update_member_gets_explicit_disabled_response(
+def test_update_owner_calls_accounting_service(
     make_expenses_client, patch_supabase, monkeypatch
 ):
     patch_supabase(lambda token: _valid_supabase_response())
-    update_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "update_expense", update_mock)
+    session = _session({GROUP_A}, GROUP_A)
+    update_mock = AsyncMock(return_value=_expense_read())
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
 
-    response = make_expenses_client(_session({GROUP_A}, GROUP_A)).put(
+    response = make_expenses_client(session).put(
         f"/api/expenses/{EXPENSE_ID}", json=_payload(), headers=AUTH_HEADERS
     )
 
-    assert response.status_code == 501
-    assert response.json()["detail"] == MUTATION_DISABLED_DETAIL
-    update_mock.assert_not_awaited()
+    assert response.status_code == 200
+    update_mock.assert_awaited_once()
+    assert update_mock.await_args.args[0] == EXPENSE_ID
+    assert session.query_log.index("advisory_lock") < session.query_log.index(
+        "lock_members"
+    )
 
 
-def test_delete_member_gets_explicit_disabled_response(
+def test_delete_owner_calls_accounting_service(
     make_expenses_client, patch_supabase, monkeypatch
 ):
     patch_supabase(lambda token: _valid_supabase_response())
-    delete_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
+    delete_mock = AsyncMock(return_value=True)
+    monkeypatch.setattr(expenses, "delete_expense", delete_mock)
 
     response = make_expenses_client(_session({GROUP_A}, GROUP_A)).delete(
         f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS
     )
 
-    assert response.status_code == 501
-    assert response.json()["detail"] == MUTATION_DISABLED_DETAIL
-    delete_mock.assert_not_awaited()
+    assert response.status_code == 204
+    delete_mock.assert_awaited_once()
+    assert delete_mock.await_args.args[0] == EXPENSE_ID
+
+
+def test_paid_debt_conflict_returns_409(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    update_mock = AsyncMock(
+        side_effect=DebtRefreshConflict(GROUP_A, [(MEMBER_ID, USER_ID)])
+    )
+    monkeypatch.setattr(expenses, "update_expense", update_mock)
+
+    response = make_expenses_client(_session({GROUP_A}, GROUP_A)).put(
+        f"/api/expenses/{EXPENSE_ID}", json=_payload(), headers=AUTH_HEADERS
+    )
+
+    assert response.status_code == 409
+    assert "paid debt rows" in response.json()["detail"]
 
 
 def test_expense_router_mounted_in_main_app_with_bearer_security():

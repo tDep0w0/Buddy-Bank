@@ -37,9 +37,6 @@ from app.db.models import Expense as DBExpense
 from app.db.models import UserGroup
 from app.schemas.expense import ExpenseCreate
 
-MUTATION_DISABLED_DETAIL = (
-    "Expense mutation is disabled until the accounting rewrite is deployed"
-)
 GENERIC_NOT_FOUND_DETAIL = "Expense not found"
 FOREIGN_PARTICIPANT_DETAIL = "Expense participant is not a member of this group"
 
@@ -212,8 +209,3 @@ def require_expense_owner(
         )
 
 
-def mutation_disabled() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail=MUTATION_DISABLED_DETAIL,
-    )

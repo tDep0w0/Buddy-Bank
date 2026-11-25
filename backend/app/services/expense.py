@@ -1,97 +1,88 @@
+"""Expense persistence and canonical accounting.
+
+Create/update/delete run entirely inside the single ``get_db`` transaction. No
+service here commits: locks acquired by ``app.api.expense_guards`` are released
+only by that outer commit/rollback. Reads never take write locks.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.db.models import (
+    Expense as DBExpense,
+    ExpenseSplit as DBExpenseSplit,
+    ReceiptItem as DBReceiptItem,
+)
+from app.schemas.balance import MemberExpense
 from app.schemas.expense import (
     ExpenseCreate,
     ExpenseRead,
     ExpenseSplitRead,
     ReceiptItemRead,
 )
-from app.db.models import (
-    Expense as DBExpense,
-    ExpenseSplit as DBExpenseSplit,
-    ReceiptItem as DBReceiptItem,
+from app.services.accounting import (
+    ExpenseContribution,
+    ExpenseValidationError,
+    combine_member_expenses,
+    validate_expense_request,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete
-from sqlalchemy.orm import selectinload
 from app.services.balance import apply_expense
-from app.schemas.balance import MemberExpense
 from app.services.debt import refresh_debt
-import uuid
+from app.services.money import to_db_number, to_money
 
 
-async def add_expense(
-    expense_data: ExpenseCreate, creator_id: uuid.UUID, db: AsyncSession
-) -> ExpenseRead:
-    db_expense = DBExpense(
-        payer_id=expense_data.payer_id,
-        group_id=expense_data.group_id,
-        created_by=creator_id,
-        receipt_image_url=expense_data.receipt_image_url,
-        amount=expense_data.amount,
-        description=expense_data.description,
-        category=expense_data.category,
+def _expense_query():
+    return (
+        select(DBExpense)
+        .where(DBExpense.id == uuid.UUID(int=0))  # replaced below by caller value
+        .options(
+            selectinload(DBExpense.expense_split),
+            selectinload(DBExpense.receipt_item).selectinload(
+                DBReceiptItem.expense_split
+            ),
+        )
     )
 
-    db.add(db_expense)
-    await db.flush()
 
-    db_items = []
-    if expense_data.items:
-        db_items = [
-            DBReceiptItem(expense_id=db_expense.id, name=item.name, price=item.price)
-            for item in expense_data.items
-        ]
-        db.add_all(db_items)
-        await db.flush()
-
-    splits = [
-        DBExpenseSplit(
-            expense_id=db_expense.id, user_id=split.user_id, amount=split.amount
+async def _load_expense(
+    expense_id: uuid.UUID, db: AsyncSession
+) -> DBExpense | None:
+    stmt = (
+        select(DBExpense)
+        .where(DBExpense.id == expense_id)
+        .options(
+            selectinload(DBExpense.expense_split),
+            selectinload(DBExpense.receipt_item).selectinload(
+                DBReceiptItem.expense_split
+            ),
         )
-        for split in expense_data.splits
-    ]
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
 
-    if expense_data.items:
-        item_ids = [item.id for item in db_items]
-        for item, item_id in zip(expense_data.items or [], item_ids):
-            splits.extend(
-                [
-                    DBExpenseSplit(
-                        expense_id=db_expense.id,
-                        user_id=split.user_id,
-                        amount=split.amount,
-                        receipt_item_id=item_id,
-                    )
-                    for split in item.splits
-                ]
-            )
 
-    db.add_all(splits)
-    await db.flush()
+def _db_money(value: object, field: str) -> object:
+    """Serialize canonical cents into schema fields (float today, Decimal later)."""
 
-    member_expenses = [
-        (
-            MemberExpense(
-                id=split.user_id,
-                balance=(
-                    -split.amount
-                    if split.user_id != expense_data.payer_id
-                    else expense_data.amount - split.amount
-                ),
-                expense=split.amount,
-            )
-        )
-        for split in expense_data.splits
-    ]
+    return to_money(value, field=field, allow_zero=True)
 
-    await apply_expense(expense_data.group_id, member_expenses, db)
-    await refresh_debt(expense_data.group_id, db)
 
+def _serialize_expense(
+    db_expense: DBExpense,
+    db_items: list[DBReceiptItem],
+    db_splits: list[DBExpenseSplit],
+) -> ExpenseRead:
     return ExpenseRead(
         id=db_expense.id,
         payer_id=db_expense.payer_id,
         group_id=db_expense.group_id,
         created_by=db_expense.created_by,
-        amount=db_expense.amount,
+        amount=_db_money(db_expense.amount, "expense amount"),
         description=db_expense.description or "",
         category=db_expense.category,
         created_at=db_expense.created_at,
@@ -101,10 +92,10 @@ async def add_expense(
                 id=split.id,
                 expense_id=db_expense.id,
                 user_id=split.user_id,
-                amount=split.amount,
+                amount=_db_money(split.amount, "split amount"),
                 created_at=split.created_at,
             )
-            for split in splits
+            for split in db_splits
             if split.receipt_item_id is None
         ],
         items=[
@@ -112,18 +103,18 @@ async def add_expense(
                 id=item.id,
                 expense_id=db_expense.id,
                 name=item.name,
-                price=item.price,
+                price=_db_money(item.price, "item price"),
                 created_at=item.created_at,
                 splits=[
                     ExpenseSplitRead(
                         id=split.id,
                         expense_id=db_expense.id,
-                        user_id=split.user_id,
-                        amount=split.amount,
-                        created_at=split.created_at,
                         receipt_item_id=split.receipt_item_id,
+                        user_id=split.user_id,
+                        amount=_db_money(split.amount, "item split amount"),
+                        created_at=split.created_at,
                     )
-                    for split in splits
+                    for split in db_splits
                     if split.receipt_item_id == item.id
                 ],
             )
@@ -132,171 +123,136 @@ async def add_expense(
     )
 
 
-async def get_expense(expense_id: uuid.UUID, db: AsyncSession) -> ExpenseRead | None:
-    stmt = (
-        select(DBExpense)
-        .where(DBExpense.id == expense_id)
-        .options(
-            selectinload(DBExpense.expense_split),
-            selectinload(DBExpense.receipt_item).selectinload(
-                DBReceiptItem.expense_split
-            ),
+def _contribution_from_stored(db_expense: DBExpense) -> ExpenseContribution:
+    """Rebuild the old contribution from canonical top-level splits only."""
+
+    top_level = [
+        (split.user_id, split.amount)
+        for split in db_expense.expense_split
+        if split.receipt_item_id is None
+    ]
+    if not top_level:
+        raise ExpenseValidationError(
+            "legacy expense has no top-level splits and cannot be reversed safely"
         )
+    return ExpenseContribution.from_stored(
+        db_expense.group_id,
+        db_expense.payer_id,
+        db_expense.amount,
+        top_level,
     )
-    result = await db.execute(stmt)
-    db_expense = result.scalar_one_or_none()
 
-    if not db_expense:
-        return None
 
-    return ExpenseRead(
-        id=db_expense.id,
-        payer_id=db_expense.payer_id,
-        group_id=db_expense.group_id,
-        created_by=db_expense.created_by,
-        amount=db_expense.amount,
-        description=db_expense.description or "",
-        category=db_expense.category,
-        created_at=db_expense.created_at,
-        receipt_image_url=db_expense.receipt_image_url,
-        splits=[
-            ExpenseSplitRead(
-                id=split.id,
-                expense_id=db_expense.id,
-                user_id=split.user_id,
-                amount=split.amount,
-                created_at=split.created_at,
-            )
-            for split in db_expense.expense_split
-            if split.receipt_item_id is None
-        ],
-        items=[
-            ReceiptItemRead(
-                id=item.id,
+async def _persist_details(
+    db: AsyncSession,
+    db_expense: DBExpense,
+    expense_data: ExpenseCreate,
+) -> tuple[list[DBReceiptItem], list[DBExpenseSplit]]:
+    db_items: list[DBReceiptItem] = []
+    if expense_data.items:
+        db_items = [
+            DBReceiptItem(
                 expense_id=db_expense.id,
                 name=item.name,
-                price=item.price,
-                created_at=item.created_at,
-                splits=[
-                    ExpenseSplitRead(
-                        id=split.id,
-                        expense_id=db_expense.id,
-                        user_id=split.user_id,
-                        amount=split.amount,
-                        created_at=split.created_at,
-                        receipt_item_id=split.receipt_item_id,
-                    )
-                    for split in item.expense_split
-                ],
+                price=to_db_number(item.price),
             )
-            for item in db_expense.receipt_item
-        ],
+            for item in expense_data.items
+        ]
+        db.add_all(db_items)
+        await db.flush()
+
+    splits: list[DBExpenseSplit] = [
+        DBExpenseSplit(
+            expense_id=db_expense.id,
+            user_id=split.user_id,
+            amount=to_db_number(split.amount),
+        )
+        for split in expense_data.splits
+    ]
+    for item, db_item in zip(expense_data.items or [], db_items):
+        splits.extend(
+            DBExpenseSplit(
+                expense_id=db_expense.id,
+                receipt_item_id=db_item.id,
+                user_id=split.user_id,
+                amount=to_db_number(split.amount),
+            )
+            for split in item.splits
+        )
+
+    db.add_all(splits)
+    await db.flush()
+    return db_items, splits
+
+
+async def add_expense(
+    expense_data: ExpenseCreate, creator_id: uuid.UUID, db: AsyncSession
+) -> ExpenseRead:
+    contribution = validate_expense_request(expense_data)
+    deltas = contribution.member_expenses(sign=1)
+
+    db_expense = DBExpense(
+        payer_id=expense_data.payer_id,
+        group_id=expense_data.group_id,
+        created_by=creator_id,
+        receipt_image_url=expense_data.receipt_image_url,
+        amount=to_db_number(contribution.amount),
+        description=expense_data.description,
+        category=expense_data.category,
+    )
+    db.add(db_expense)
+    await db.flush()
+
+    db_items, db_splits = await _persist_details(db, db_expense, expense_data)
+    await apply_expense(contribution.group_id, deltas, db)
+    await refresh_debt(contribution.group_id, db)
+
+    return _serialize_expense(db_expense, db_items, db_splits)
+
+
+async def get_expense(expense_id: uuid.UUID, db: AsyncSession) -> ExpenseRead | None:
+    db_expense = await _load_expense(expense_id, db)
+    if db_expense is None:
+        return None
+    return _serialize_expense(
+        db_expense, db_expense.receipt_item, db_expense.expense_split
     )
 
 
 async def delete_expense(expense_id: uuid.UUID, db: AsyncSession) -> bool:
-    stmt = (
-        select(DBExpense)
-        .where(DBExpense.id == expense_id)
-        .options(
-            selectinload(DBExpense.expense_split),
-            selectinload(DBExpense.receipt_item).selectinload(
-                DBReceiptItem.expense_split
-            ),
-        )
-    )
-    result = await db.execute(stmt)
-    db_expense = result.scalar_one_or_none()
-
-    if not db_expense:
+    db_expense = await _load_expense(expense_id, db)
+    if db_expense is None:
         return False
 
-    member_expenses = []
-    old_splits = [
-        split for split in db_expense.expense_split if split.receipt_item_id is None
-    ]
-
-    old_user_totals = {}
-    for split in old_splits:
-        old_user_totals[split.user_id] = (
-            old_user_totals.get(split.user_id, 0.0) + split.amount
-        )
-
-    for user_id, amount in old_user_totals.items():
-        member_expenses.append(
-            MemberExpense(
-                id=user_id,
-                balance=(
-                    amount
-                    if user_id != db_expense.payer_id
-                    else -(db_expense.amount - amount)
-                ),
-                expense=-amount,
-            )
-        )
-
-    if member_expenses:
-        await apply_expense(db_expense.group_id, member_expenses, db)
+    old_contribution = _contribution_from_stored(db_expense)
+    await apply_expense(
+        old_contribution.group_id, old_contribution.member_expenses(sign=-1), db
+    )
 
     await db.delete(db_expense)
     await db.flush()
-
-    await refresh_debt(db_expense.group_id, db)
-
+    await refresh_debt(old_contribution.group_id, db)
     return True
 
 
 async def update_expense(
     expense_id: uuid.UUID, expense_data: ExpenseCreate, db: AsyncSession
 ) -> ExpenseRead | None:
-    # 1. Fetch the existing expense with its splits and items
-    stmt = (
-        select(DBExpense)
-        .where(DBExpense.id == expense_id)
-        .options(
-            selectinload(DBExpense.expense_split),
-            selectinload(DBExpense.receipt_item).selectinload(
-                DBReceiptItem.expense_split
-            ),
-        )
-    )
-    result = await db.execute(stmt)
-    db_expense = result.scalar_one_or_none()
+    new_contribution = validate_expense_request(expense_data)
 
-    if not db_expense:
+    db_expense = await _load_expense(expense_id, db)
+    if db_expense is None:
         return None
+    if expense_data.group_id != db_expense.group_id:
+        raise ExpenseValidationError("cross-group expense reassignment is not allowed")
 
-    # 2. Reverse the old balances
-    # Calculate old splits (only top-level splits, since they are the sum of item splits)
-    old_splits = [
-        split for split in db_expense.expense_split if split.receipt_item_id is None
-    ]
+    old_contribution = _contribution_from_stored(db_expense)
+    combined_deltas: list[MemberExpense] = combine_member_expenses(
+        old_contribution.member_expenses(sign=-1),
+        new_contribution.member_expenses(sign=1),
+    )
+    await apply_expense(old_contribution.group_id, combined_deltas, db)
 
-    # Group old splits by user to reverse them
-    old_user_totals = {}
-    for split in old_splits:
-        old_user_totals[split.user_id] = (
-            old_user_totals.get(split.user_id, 0.0) + split.amount
-        )
-
-    old_member_expenses = []
-    for user_id, amount in old_user_totals.items():
-        old_member_expenses.append(
-            MemberExpense(
-                id=user_id,
-                balance=(
-                    amount
-                    if user_id != db_expense.payer_id
-                    else -(db_expense.amount - amount)
-                ),
-                expense=-amount,
-            )
-        )
-
-    if old_member_expenses:
-        await apply_expense(db_expense.group_id, old_member_expenses, db)
-
-    # 3. Delete old items and splits (cascade will handle splits if configured, but explicit is safer)
     await db.execute(
         delete(DBExpenseSplit).where(DBExpenseSplit.expense_id == expense_id)
     )
@@ -304,71 +260,15 @@ async def update_expense(
         delete(DBReceiptItem).where(DBReceiptItem.expense_id == expense_id)
     )
 
-    # 4. Update the main expense record
+    # created_by and group_id are deliberately immutable.
     db_expense.payer_id = expense_data.payer_id
-    db_expense.group_id = expense_data.group_id
     db_expense.receipt_image_url = expense_data.receipt_image_url
-    db_expense.amount = expense_data.amount
+    db_expense.amount = to_db_number(new_contribution.amount)
     db_expense.description = expense_data.description
     db_expense.category = expense_data.category
-
     await db.flush()
 
-    # 5. Recreate items and splits (similar to add_expense)
-    db_items = []
-    if expense_data.items:
-        db_items = [
-            DBReceiptItem(expense_id=db_expense.id, name=item.name, price=item.price)
-            for item in expense_data.items
-        ]
-        db.add_all(db_items)
-        await db.flush()
+    db_items, db_splits = await _persist_details(db, db_expense, expense_data)
+    await refresh_debt(old_contribution.group_id, db)
 
-    splits = [
-        DBExpenseSplit(
-            expense_id=db_expense.id, user_id=split.user_id, amount=split.amount
-        )
-        for split in expense_data.splits
-    ]
-
-    if expense_data.items:
-        item_ids = [item.id for item in db_items]
-        for item, item_id in zip(expense_data.items or [], item_ids):
-            splits.extend(
-                [
-                    DBExpenseSplit(
-                        expense_id=db_expense.id,
-                        user_id=split.user_id,
-                        amount=split.amount,
-                        receipt_item_id=item_id,
-                    )
-                    for split in item.splits
-                ]
-            )
-
-    db.add_all(splits)
-    await db.flush()
-
-    # 6. Apply new balances
-    new_member_expenses = [
-        (
-            MemberExpense(
-                id=split.user_id,
-                balance=(
-                    -split.amount
-                    if split.user_id != expense_data.payer_id
-                    else expense_data.amount - split.amount
-                ),
-                expense=split.amount,
-            )
-        )
-        for split in expense_data.splits
-    ]
-
-    await apply_expense(expense_data.group_id, new_member_expenses, db)
-
-    # 7. Refresh debts for the group
-    await refresh_debt(expense_data.group_id, db)
-
-    # 8. Return the updated expense
-    return await get_expense(expense_id, db)
+    return _serialize_expense(db_expense, db_items, db_splits)
