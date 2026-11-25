@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from app.api.deps import AuthenticatedUser, get_current_user
 from app.api.expense_guards import (
-    get_authorized_expense,
     mutation_disabled,
-    require_group_member,
+    require_create_membership,
+    require_read_context,
+    require_write_context,
+    validate_participants,
 )
 from app.services.expense import add_expense, get_expense
 from app.schemas.expense import ExpenseCreate, ExpenseRead
@@ -20,9 +22,10 @@ async def create_expense(
     expense: ExpenseCreate = Body(...),
     db: AsyncSession = Depends(get_db),
 ):
-    await require_group_member(
-        db, current_user.id, expense.group_id, lock=True
+    member_ids = await require_create_membership(
+        db, current_user.id, expense.group_id
     )
+    validate_participants(expense, member_ids)
     return await add_expense(expense, db)
 
 
@@ -32,7 +35,7 @@ async def read_expense(
     expense_id: uuid.UUID = ...,
     db: AsyncSession = Depends(get_db),
 ):
-    await get_authorized_expense(db, current_user.id, expense_id, lock=True)
+    await require_read_context(db, current_user.id, expense_id)
     expense = await get_expense(expense_id, db)
     if not expense:
         raise HTTPException(
@@ -48,10 +51,8 @@ async def update_expense(
     expense_data: ExpenseCreate = Body(...),
     db: AsyncSession = Depends(get_db),
 ):
-    stored_expense = await get_authorized_expense(
-        db, current_user.id, expense_id, lock=True
-    )
-    if expense_data.group_id != stored_expense.group_id:
+    context, _ = await require_write_context(db, current_user.id, expense_id)
+    if expense_data.group_id != context.group_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cross-group expense reassignment is not allowed",
@@ -65,5 +66,5 @@ async def delete_expense(
     expense_id: uuid.UUID = ...,
     db: AsyncSession = Depends(get_db),
 ):
-    await get_authorized_expense(db, current_user.id, expense_id, lock=True)
+    await require_write_context(db, current_user.id, expense_id)
     raise mutation_disabled()

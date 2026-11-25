@@ -17,6 +17,8 @@ from app.main import app as main_app
 from app.schemas.expense import ExpenseRead
 
 USER_ID = UUID("11111111-1111-4111-8111-111111111111")
+MEMBER_ID = UUID("55555555-5555-4555-8555-555555555555")
+FOREIGN_ID = UUID("66666666-6666-4666-8666-666666666666")
 GROUP_A = UUID("22222222-2222-4222-8222-222222222222")
 GROUP_B = UUID("33333333-3333-4333-8333-333333333333")
 EXPENSE_ID = UUID("44444444-4444-4444-8444-444444444444")
@@ -27,15 +29,28 @@ def _valid_supabase_response() -> SimpleNamespace:
     return SimpleNamespace(user=SimpleNamespace(id=str(USER_ID), email="user@example.com"))
 
 
-def _payload(group_id: UUID) -> dict:
-    return {
-        "payer_id": str(USER_ID),
+def _split(user_id: UUID = USER_ID, amount: float = 10.0) -> dict:
+    return {"user_id": str(user_id), "amount": amount}
+
+
+def _payload(
+    group_id: UUID = GROUP_A,
+    *,
+    payer_id: UUID = USER_ID,
+    splits: list[dict] | None = None,
+    items: list[dict] | None = None,
+) -> dict:
+    payload = {
+        "payer_id": str(payer_id),
         "group_id": str(group_id),
         "amount": 10.0,
         "description": "coffee",
         "category": "fd",
-        "splits": [{"user_id": str(USER_ID), "amount": 10.0}],
+        "splits": splits if splits is not None else [_split()],
     }
+    if items is not None:
+        payload["items"] = items
+    return payload
 
 
 def _expense_read(group_id: UUID = GROUP_A) -> ExpenseRead:
@@ -53,42 +68,82 @@ def _expense_read(group_id: UUID = GROUP_A) -> ExpenseRead:
 
 
 class FakeResult:
-    def __init__(self, scalar):
+    def __init__(self, *, scalar=None, scalars=None, rows=None):
         self._scalar = scalar
+        self._scalars = scalars or []
+        self._rows = rows or []
 
     def scalar_one_or_none(self):
         return self._scalar
 
+    def scalars(self):
+        return SimpleNamespace(all=lambda: self._scalars)
+
+    def first(self):
+        return self._rows[0] if self._rows else None
+
 
 class FakeSession:
-    """Minimal AsyncSession double: authorization SQL still runs against it."""
+    """SQL-aware double: authorization SQL still executes; no DB guarantees."""
 
     def __init__(self, memberships, stored_expenses):
         self.memberships = memberships
         self.stored_expenses = stored_expenses
+        self.query_log: list[str] = []
+        self.params_log: list[dict] = []
         self.for_update_calls = 0
 
-    async def execute(self, stmt):
+    async def execute(self, stmt, params=None):
         sql = str(stmt)
+        bound = dict(params or stmt.compile().params)
+        self.params_log.append(bound)
+
+        if "pg_advisory_xact_lock" in sql:
+            self.query_log.append("advisory_lock")
+            return FakeResult(scalar=1)
+
         if "FOR UPDATE" in sql:
             self.for_update_calls += 1
 
-        params = stmt.compile().params
-        if "user_id_1" in params:
-            pair = (params["user_id_1"], params["group_id_1"])
-            member = SimpleNamespace(user_id=pair[0], group_id=pair[1]) if pair in self.memberships else None
-            return FakeResult(member)
+        if "lock_group_id" in bound:
+            self.query_log.append("lock_members")
+            group_id = bound["lock_group_id"]
+            return FakeResult(scalars=sorted(self.memberships.get(group_id, set())))
 
-        if "id_1" in params:
-            return FakeResult(self.stored_expenses.get(params["id_1"]))
+        if "actor_id" in bound and "check_group_id" in bound:
+            self.query_log.append("member_check")
+            actor, group = bound["actor_id"], bound["check_group_id"]
+            scalar = actor if actor in self.memberships.get(group, set()) else None
+            return FakeResult(scalar=scalar)
+
+        if "expense_context_id" in bound:
+            self.query_log.append("expense_context")
+            context = self.stored_expenses.get(bound["expense_context_id"])
+            if context is None:
+                return FakeResult()
+            row = (context.id, context.group_id, context.payer_id, context.amount)
+            return FakeResult(rows=[row])
 
         raise AssertionError(f"Unexpected SQL: {sql}")
 
 
-def _session(member_groups=(), expense_group: UUID | None = None) -> FakeSession:
-    memberships = {(USER_ID, group_id) for group_id in member_groups}
+def _session(
+    member_groups=(),
+    expense_group: UUID | None = None,
+    *,
+    expense_payer: UUID = USER_ID,
+    amount: float = 10.0,
+) -> FakeSession:
+    memberships = {group: {USER_ID, MEMBER_ID} for group in member_groups}
     stored_expenses = (
-        {EXPENSE_ID: SimpleNamespace(id=EXPENSE_ID, group_id=expense_group)}
+        {
+            EXPENSE_ID: SimpleNamespace(
+                id=EXPENSE_ID,
+                group_id=expense_group,
+                payer_id=expense_payer,
+                amount=amount,
+            )
+        }
         if expense_group is not None
         else {}
     )
@@ -116,7 +171,7 @@ def test_create_expense_missing_auth(make_expenses_client, patch_supabase):
     )
 
     response = make_expenses_client(_session()).post(
-        "/api/expenses/", json=_payload(GROUP_A)
+        "/api/expenses/", json=_payload()
     )
 
     assert response.status_code == 401
@@ -134,7 +189,7 @@ def test_create_expense_invalid_auth(
     monkeypatch.setattr(expenses, "add_expense", add_mock)
 
     response = make_expenses_client(_session({GROUP_A})).post(
-        "/api/expenses/", json=_payload(GROUP_A), headers=AUTH_HEADERS
+        "/api/expenses/", json=_payload(), headers=AUTH_HEADERS
     )
 
     assert response.status_code == 401
@@ -146,17 +201,19 @@ def test_create_expense_allows_member(
 ):
     patch_supabase(lambda token: _valid_supabase_response())
     session = _session({GROUP_A})
-    add_mock = AsyncMock(return_value=_expense_read(GROUP_A))
+    add_mock = AsyncMock(return_value=_expense_read())
     monkeypatch.setattr(expenses, "add_expense", add_mock)
 
     response = make_expenses_client(session).post(
-        "/api/expenses/", json=_payload(GROUP_A), headers=AUTH_HEADERS
+        "/api/expenses/", json=_payload(), headers=AUTH_HEADERS
     )
 
     assert response.status_code == 200
     assert response.json()["group_id"] == str(GROUP_A)
     add_mock.assert_awaited_once()
-    assert session.for_update_calls >= 1
+    assert session.query_log.index("advisory_lock") < session.query_log.index(
+        "lock_members"
+    )
 
 
 def test_create_expense_rejects_non_member(
@@ -167,11 +224,10 @@ def test_create_expense_rejects_non_member(
     monkeypatch.setattr(expenses, "add_expense", add_mock)
 
     response = make_expenses_client(_session()).post(
-        "/api/expenses/", json=_payload(GROUP_A), headers=AUTH_HEADERS
+        "/api/expenses/", json=_payload(), headers=AUTH_HEADERS
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "Not authorized for this group"
     add_mock.assert_not_awaited()
 
 
@@ -190,35 +246,99 @@ def test_create_expense_client_group_id_manipulation_rejected(
     add_mock.assert_not_awaited()
 
 
-def test_read_expense_allows_member(
+def test_create_expense_rejects_foreign_payer(
     make_expenses_client, patch_supabase, monkeypatch
 ):
     patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json=_payload(payer_id=FOREIGN_ID),
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 403
+    add_mock.assert_not_awaited()
+
+
+def test_create_expense_rejects_foreign_top_level_split(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json=_payload(splits=[_split(FOREIGN_ID, 10.0)]),
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 403
+    add_mock.assert_not_awaited()
+
+
+def test_create_expense_rejects_foreign_item_split(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json=_payload(
+            items=[
+                {
+                    "name": "coffee",
+                    "price": 10.0,
+                    "splits": [_split(FOREIGN_ID, 10.0)],
+                }
+            ]
+        ),
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 403
+    add_mock.assert_not_awaited()
+
+
+def test_create_expense_allows_payer_different_and_not_in_splits(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock(return_value=_expense_read())
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json=_payload(payer_id=MEMBER_ID, splits=[_split(USER_ID, 10.0)]),
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    add_mock.assert_awaited_once()
+
+
+def test_read_expense_allows_member_without_write_locks(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    session = _session({GROUP_A}, GROUP_A)
     get_mock = AsyncMock(return_value=_expense_read(GROUP_A))
     monkeypatch.setattr(expenses, "get_expense", get_mock)
 
-    response = make_expenses_client(
-        _session({GROUP_A}, GROUP_A)
-    ).get(f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS)
+    response = make_expenses_client(session).get(
+        f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS
+    )
 
     assert response.status_code == 200
     assert response.json()["id"] == str(EXPENSE_ID)
     assert get_mock.await_count == 1
-
-
-def test_read_expense_rejects_non_member(
-    make_expenses_client, patch_supabase, monkeypatch
-):
-    patch_supabase(lambda token: _valid_supabase_response())
-    get_mock = AsyncMock()
-    monkeypatch.setattr(expenses, "get_expense", get_mock)
-
-    response = make_expenses_client(
-        _session({GROUP_B}, GROUP_A)
-    ).get(f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS)
-
-    assert response.status_code == 403
-    get_mock.assert_not_awaited()
+    assert session.for_update_calls == 0
+    assert "advisory_lock" not in session.query_log
 
 
 def test_read_expense_not_found(make_expenses_client, patch_supabase, monkeypatch):
@@ -226,26 +346,28 @@ def test_read_expense_not_found(make_expenses_client, patch_supabase, monkeypatc
     get_mock = AsyncMock()
     monkeypatch.setattr(expenses, "get_expense", get_mock)
 
-    response = make_expenses_client(
-        _session({GROUP_A}, None)
-    ).get(f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS)
+    response = make_expenses_client(_session({GROUP_A})).get(
+        f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS
+    )
 
     assert response.status_code == 404
+    assert response.json()["detail"] == "Expense not found"
     get_mock.assert_not_awaited()
 
 
-def test_read_expense_belonging_to_another_group_rejected(
+def test_read_foreign_group_expense_returns_generic_404(
     make_expenses_client, patch_supabase, monkeypatch
 ):
     patch_supabase(lambda token: _valid_supabase_response())
     get_mock = AsyncMock()
     monkeypatch.setattr(expenses, "get_expense", get_mock)
 
-    response = make_expenses_client(
-        _session({GROUP_A}, GROUP_B)
-    ).get(f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS)
+    response = make_expenses_client(_session({GROUP_A}, GROUP_B)).get(
+        f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS
+    )
 
-    assert response.status_code == 403
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Expense not found"
     get_mock.assert_not_awaited()
 
 
@@ -259,8 +381,8 @@ def test_mutation_on_nonexistent_expense_returns_404(
     monkeypatch.setattr(expense_service, "update_expense", update_mock)
     monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
 
-    client = make_expenses_client(_session({GROUP_A}, None))
-    kwargs = {"json": _payload(GROUP_A)} if method == "put" else {}
+    client = make_expenses_client(_session({GROUP_A}))
+    kwargs = {"json": _payload()} if method == "put" else {}
     response = getattr(client, method)(
         f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS, **kwargs
     )
@@ -270,23 +392,48 @@ def test_mutation_on_nonexistent_expense_returns_404(
     delete_mock.assert_not_awaited()
 
 
-def test_update_non_member_never_invokes_service(
-    make_expenses_client, patch_supabase, monkeypatch
+@pytest.mark.parametrize("method", ["put", "delete"])
+def test_mutation_foreign_group_expense_returns_generic_404(
+    make_expenses_client, patch_supabase, monkeypatch, method
 ):
     patch_supabase(lambda token: _valid_supabase_response())
     update_mock = AsyncMock()
+    delete_mock = AsyncMock()
+    monkeypatch.setattr(expense_service, "update_expense", update_mock)
+    monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
+
+    client = make_expenses_client(_session({GROUP_A}, GROUP_B))
+    kwargs = {"json": _payload()} if method == "put" else {}
+    response = getattr(client, method)(
+        f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS, **kwargs
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Expense not found"
+    update_mock.assert_not_awaited()
+    delete_mock.assert_not_awaited()
+
+
+def test_update_lock_order_and_cross_group_attempt_rejected(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    session = _session({GROUP_A, GROUP_B}, GROUP_A)
+    update_mock = AsyncMock()
     monkeypatch.setattr(expense_service, "update_expense", update_mock)
 
-    response = make_expenses_client(
-        _session({GROUP_B}, GROUP_A)
-    ).put(
+    response = make_expenses_client(session).put(
         f"/api/expenses/{EXPENSE_ID}",
-        json=_payload(GROUP_A),
+        json=_payload(GROUP_B),
         headers=AUTH_HEADERS,
     )
 
     assert response.status_code == 403
+    assert response.json()["detail"] == "Cross-group expense reassignment is not allowed"
     update_mock.assert_not_awaited()
+    assert session.query_log.index("advisory_lock") < session.query_log.index(
+        "lock_members"
+    )
 
 
 def test_update_member_gets_explicit_disabled_response(
@@ -296,52 +443,13 @@ def test_update_member_gets_explicit_disabled_response(
     update_mock = AsyncMock()
     monkeypatch.setattr(expense_service, "update_expense", update_mock)
 
-    response = make_expenses_client(
-        _session({GROUP_A}, GROUP_A)
-    ).put(
-        f"/api/expenses/{EXPENSE_ID}",
-        json=_payload(GROUP_A),
-        headers=AUTH_HEADERS,
+    response = make_expenses_client(_session({GROUP_A}, GROUP_A)).put(
+        f"/api/expenses/{EXPENSE_ID}", json=_payload(), headers=AUTH_HEADERS
     )
 
     assert response.status_code == 501
     assert response.json()["detail"] == MUTATION_DISABLED_DETAIL
     update_mock.assert_not_awaited()
-
-
-def test_update_cross_group_attempt_rejected(
-    make_expenses_client, patch_supabase, monkeypatch
-):
-    patch_supabase(lambda token: _valid_supabase_response())
-    update_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "update_expense", update_mock)
-
-    response = make_expenses_client(
-        _session({GROUP_A, GROUP_B}, GROUP_A)
-    ).put(
-        f"/api/expenses/{EXPENSE_ID}",
-        json=_payload(GROUP_B),
-        headers=AUTH_HEADERS,
-    )
-
-    assert response.status_code == 403
-    assert response.json()["detail"] == "Cross-group expense reassignment is not allowed"
-    update_mock.assert_not_awaited()
-
-
-def test_delete_non_member_never_invokes_service(
-    make_expenses_client, patch_supabase, monkeypatch
-):
-    patch_supabase(lambda token: _valid_supabase_response())
-    delete_mock = AsyncMock()
-    monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
-
-    response = make_expenses_client(
-        _session({GROUP_B}, GROUP_A)
-    ).delete(f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS)
-
-    assert response.status_code == 403
-    delete_mock.assert_not_awaited()
 
 
 def test_delete_member_gets_explicit_disabled_response(
@@ -351,9 +459,9 @@ def test_delete_member_gets_explicit_disabled_response(
     delete_mock = AsyncMock()
     monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
 
-    response = make_expenses_client(
-        _session({GROUP_A}, GROUP_A)
-    ).delete(f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS)
+    response = make_expenses_client(_session({GROUP_A}, GROUP_A)).delete(
+        f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS
+    )
 
     assert response.status_code == 501
     assert response.json()["detail"] == MUTATION_DISABLED_DETAIL

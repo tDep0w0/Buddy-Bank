@@ -1,90 +1,191 @@
-"""Reusable authorization guards for expense routes.
+"""Authorization and transaction guards for expense routes.
 
-The current ``expense`` table has no reliable creator/owner column. ``payer_id``
-is only a foreign key to the paying user and is intentionally not treated as an
-owner. Until an ownership field and policy are approved, mutation routes remain
-explicitly disabled after group-level authorization succeeds.
+Lock acquisition order for every financial mutation (create/update/delete):
 
-Required future schema change for creator-only mutation:
-- add ``expense.created_by uuid not null`` with an FK to ``public.user(id)``;
-- backfill existing rows using a product-approved policy (cannot be inferred
-  from ``payer_id``);
-- have the backend set ``created_by`` from the authenticated identity on insert;
-- regenerate ORM/generated DB types and review RLS/policy implications.
+1. Acquire a transaction-scoped PostgreSQL advisory lock keyed by the group ID.
+   This is the single common serialization point; no caller/membership row is
+   locked before it.
+2. Lock all ``user_group`` rows for that group ordered by ``user_id``.
+3. Re-validate actor membership and all financial participants from the locked
+   member set, inside the same transaction.
+4. Perform accounting and release all locks only at ``get_db`` commit/rollback.
+
+Read-only routes do not call ``FOR UPDATE``. On request-by-ID routes, absence and
+membership denial deliberately share the same generic 404 response.
+
+Future settlement and membership-mutation operations must acquire the same
+group advisory lock before touching balances/debts, and membership add/remove
+operations must participate in the same membership lock order; otherwise a
+revocation can race a financial mutation after its membership check.
 """
 
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
+from typing import Iterable
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Expense as DBExpense
 from app.db.models import UserGroup
+from app.schemas.expense import ExpenseCreate
 
 MUTATION_DISABLED_DETAIL = (
-    "Expense mutation is disabled until an owner field and ownership policy "
-    "are approved"
+    "Expense mutation is disabled until the accounting rewrite is deployed"
 )
+GENERIC_NOT_FOUND_DETAIL = "Expense not found"
+FOREIGN_PARTICIPANT_DETAIL = "Expense participant is not a member of this group"
 
 
-async def require_group_member(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    group_id: uuid.UUID,
-    *,
-    lock: bool = False,
+@dataclass(frozen=True)
+class ExpenseContext:
+    """Minimal stored expense data used for authorization (never returned)."""
+
+    id: uuid.UUID
+    group_id: uuid.UUID
+    payer_id: uuid.UUID
+    amount: float
+
+
+def _signed32(value: int) -> int:
+    value &= 0xFFFFFFFF
+    return value - (1 << 32) if value >= (1 << 31) else value
+
+
+def _advisory_lock_keys(group_id: uuid.UUID) -> tuple[int, int]:
+    # Two signed int4 keys derived deterministically from the UUID. Collisions
+    # only cause harmless extra serialization, never weaker exclusion.
+    value = group_id.int
+    return _signed32((value >> 64) & 0xFFFFFFFF), _signed32(value & 0xFFFFFFFF)
+
+
+async def acquire_financial_group_lock(
+    db: AsyncSession, group_id: uuid.UUID
 ) -> None:
-    """Reject the request unless ``user_id`` belongs to ``group_id``.
+    """Step 1: serialize all financial mutations for one group."""
 
-    ``lock=True`` locks the membership row for the duration of the transaction
-    so a concurrent membership revocation cannot race a create operation.
-    """
-
-    stmt = select(UserGroup).where(
-        UserGroup.user_id == user_id,
-        UserGroup.group_id == group_id,
+    high, low = _advisory_lock_keys(group_id)
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key_high, :lock_key_low)"),
+        {"lock_key_high": high, "lock_key_low": low},
     )
-    if lock:
-        stmt = stmt.with_for_update()
 
-    result = await db.execute(stmt)
-    if result.scalar_one_or_none() is None:
+
+async def locked_group_member_ids(
+    db: AsyncSession, group_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """Step 2: lock membership rows deterministically and return member IDs."""
+
+    stmt = (
+        select(UserGroup.user_id)
+        .where(UserGroup.group_id == bindparam("lock_group_id"))
+        .order_by(UserGroup.user_id)
+        .with_for_update()
+    )
+    result = await db.execute(stmt, {"lock_group_id": group_id})
+    return set(result.scalars().all())
+
+
+async def is_group_member(
+    db: AsyncSession, user_id: uuid.UUID, group_id: uuid.UUID
+) -> bool:
+    """Read-only membership check; intentionally no FOR UPDATE."""
+
+    stmt = select(UserGroup.user_id).where(
+        UserGroup.user_id == bindparam("actor_id"),
+        UserGroup.group_id == bindparam("check_group_id"),
+    )
+    result = await db.execute(
+        stmt, {"actor_id": user_id, "check_group_id": group_id}
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def load_expense_context(
+    db: AsyncSession, expense_id: uuid.UUID
+) -> ExpenseContext | None:
+    """Load only the columns needed to authorize a request (no details, no lock)."""
+
+    stmt = select(
+        DBExpense.id,
+        DBExpense.group_id,
+        DBExpense.payer_id,
+        DBExpense.amount,
+    ).where(DBExpense.id == bindparam("expense_context_id"))
+    result = await db.execute(stmt, {"expense_context_id": expense_id})
+    row = result.first()
+    if row is None:
+        return None
+    return ExpenseContext(id=row[0], group_id=row[1], payer_id=row[2], amount=row[3])
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail=GENERIC_NOT_FOUND_DETAIL
+    )
+
+
+async def require_create_membership(
+    db: AsyncSession, actor_id: uuid.UUID, group_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """Acquire the mutation lock set and authorize a create request."""
+
+    await acquire_financial_group_lock(db, group_id)
+    member_ids = await locked_group_member_ids(db, group_id)
+    if actor_id not in member_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized for this group",
         )
+    return member_ids
 
 
-async def get_authorized_expense(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    expense_id: uuid.UUID,
-    *,
-    lock: bool = False,
-) -> DBExpense:
-    """Load an expense and authorize against the group stored on the expense.
+async def require_read_context(
+    db: AsyncSession, actor_id: uuid.UUID, expense_id: uuid.UUID
+) -> ExpenseContext:
+    """Authorize read without any write lock; hide existence across groups."""
 
-    The group is never taken from request data. ``lock=True`` locks the expense
-    row so authorization and any follow-up operation observe the same group.
-    """
+    context = await load_expense_context(db, expense_id)
+    if context is None or not await is_group_member(db, actor_id, context.group_id):
+        raise _not_found()
+    return context
 
-    stmt = select(DBExpense).where(DBExpense.id == expense_id)
-    if lock:
-        stmt = stmt.with_for_update()
 
-    result = await db.execute(stmt)
-    expense = result.scalar_one_or_none()
-    if expense is None:
+async def require_write_context(
+    db: AsyncSession, actor_id: uuid.UUID, expense_id: uuid.UUID
+) -> tuple[ExpenseContext, set[uuid.UUID]]:
+    """Authorize mutation under the common lock; hide foreign-group existence."""
+
+    context = await load_expense_context(db, expense_id)
+    if context is None:
+        raise _not_found()
+
+    await acquire_financial_group_lock(db, context.group_id)
+    member_ids = await locked_group_member_ids(db, context.group_id)
+    if actor_id not in member_ids:
+        raise _not_found()
+    return context, member_ids
+
+
+def validate_participants(
+    expense: ExpenseCreate, member_ids: Iterable[uuid.UUID]
+) -> None:
+    """Reject payer/split IDs outside the group before any mutation service runs."""
+
+    allowed = set(member_ids)
+    participants = [expense.payer_id]
+    participants.extend(split.user_id for split in expense.splits)
+    for item in expense.items or []:
+        participants.extend(split.user_id for split in item.splits)
+
+    if any(participant not in allowed for participant in participants):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Expense not found",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=FOREIGN_PARTICIPANT_DETAIL,
         )
-
-    await require_group_member(db, user_id, expense.group_id, lock=lock)
-    return expense
 
 
 def mutation_disabled() -> HTTPException:
