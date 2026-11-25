@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
+from app.api.deps import AuthenticatedUser, get_current_user
 from app.services.expense import (
     add_expense,
     get_expense,
@@ -14,13 +15,21 @@ router = APIRouter(tags=["expenses"])
 
 
 @router.post("/", response_model=ExpenseRead)
-async def create_expense(expense: ExpenseCreate, db: AsyncSession = Depends(get_db)):
+async def create_expense(
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+    expense: ExpenseCreate = Body(...),
+    db: AsyncSession = Depends(get_db),
+):
     new_expense = await add_expense(expense, db)
     return new_expense
 
 
 @router.get("/{expense_id}", response_model=ExpenseRead)
-async def read_expense(expense_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def read_expense(
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+    expense_id: uuid.UUID = ...,
+    db: AsyncSession = Depends(get_db),
+):
     expense = await get_expense(expense_id, db)
     if not expense:
         raise HTTPException(
@@ -31,8 +40,9 @@ async def read_expense(expense_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 
 @router.put("/{expense_id}", response_model=ExpenseRead)
 async def update_expense(
-    expense_id: uuid.UUID,
-    expense_data: ExpenseCreate,
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+    expense_id: uuid.UUID = ...,
+    expense_data: ExpenseCreate = Body(...),
     db: AsyncSession = Depends(get_db),
 ):
     updated_expense = await update_expense_service(expense_id, expense_data, db)
@@ -44,7 +54,11 @@ async def update_expense(
 
 
 @router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_expense(expense_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def delete_expense(
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+    expense_id: uuid.UUID = ...,
+    db: AsyncSession = Depends(get_db),
+):
     success = await delete_expense_service(expense_id, db)
     if not success:
         raise HTTPException(
