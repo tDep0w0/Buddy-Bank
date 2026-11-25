@@ -1,5 +1,9 @@
 """Authorization and transaction guards for expense routes.
 
+Ownership policy (prepared migration ``001_add_expense_created_by.sql``):
+``payer_id`` is never an owner. New rows are written with ``created_by`` from
+verified authentication; legacy NULL rows are readable but immutable.
+
 Lock acquisition order for every financial mutation (create/update/delete):
 
 1. Acquire a transaction-scoped PostgreSQL advisory lock keyed by the group ID.
@@ -48,6 +52,7 @@ class ExpenseContext:
     group_id: uuid.UUID
     payer_id: uuid.UUID
     amount: float
+    created_by: uuid.UUID | None
 
 
 def _signed32(value: int) -> int:
@@ -114,12 +119,19 @@ async def load_expense_context(
         DBExpense.group_id,
         DBExpense.payer_id,
         DBExpense.amount,
+        DBExpense.created_by,
     ).where(DBExpense.id == bindparam("expense_context_id"))
     result = await db.execute(stmt, {"expense_context_id": expense_id})
     row = result.first()
     if row is None:
         return None
-    return ExpenseContext(id=row[0], group_id=row[1], payer_id=row[2], amount=row[3])
+    return ExpenseContext(
+        id=row[0],
+        group_id=row[1],
+        payer_id=row[2],
+        amount=row[3],
+        created_by=row[4],
+    )
 
 
 def _not_found() -> HTTPException:
@@ -185,6 +197,18 @@ def validate_participants(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=FOREIGN_PARTICIPANT_DETAIL,
+        )
+
+
+def require_expense_owner(
+    context: ExpenseContext, actor_id: uuid.UUID
+) -> None:
+    """Creator-only mutation; NULL (legacy/unknown owner) is immutable."""
+
+    if context.created_by is None or context.created_by != actor_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the expense creator may modify this expense",
         )
 
 

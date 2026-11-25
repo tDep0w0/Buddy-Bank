@@ -18,10 +18,13 @@ from app.services.debt import refresh_debt
 import uuid
 
 
-async def add_expense(expense_data: ExpenseCreate, db: AsyncSession) -> ExpenseRead:
+async def add_expense(
+    expense_data: ExpenseCreate, creator_id: uuid.UUID, db: AsyncSession
+) -> ExpenseRead:
     db_expense = DBExpense(
         payer_id=expense_data.payer_id,
         group_id=expense_data.group_id,
+        created_by=creator_id,
         receipt_image_url=expense_data.receipt_image_url,
         amount=expense_data.amount,
         description=expense_data.description,
@@ -87,6 +90,7 @@ async def add_expense(expense_data: ExpenseCreate, db: AsyncSession) -> ExpenseR
         id=db_expense.id,
         payer_id=db_expense.payer_id,
         group_id=db_expense.group_id,
+        created_by=db_expense.created_by,
         amount=db_expense.amount,
         description=db_expense.description or "",
         category=db_expense.category,
@@ -149,6 +153,7 @@ async def get_expense(expense_id: uuid.UUID, db: AsyncSession) -> ExpenseRead | 
         id=db_expense.id,
         payer_id=db_expense.payer_id,
         group_id=db_expense.group_id,
+        created_by=db_expense.created_by,
         amount=db_expense.amount,
         description=db_expense.description or "",
         category=db_expense.category,

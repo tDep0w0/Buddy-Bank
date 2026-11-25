@@ -58,6 +58,7 @@ def _expense_read(group_id: UUID = GROUP_A) -> ExpenseRead:
         id=EXPENSE_ID,
         payer_id=USER_ID,
         group_id=group_id,
+        created_by=USER_ID,
         amount=10.0,
         description="coffee",
         category=ExpenseCategory.FD,
@@ -121,7 +122,13 @@ class FakeSession:
             context = self.stored_expenses.get(bound["expense_context_id"])
             if context is None:
                 return FakeResult()
-            row = (context.id, context.group_id, context.payer_id, context.amount)
+            row = (
+                context.id,
+                context.group_id,
+                context.payer_id,
+                context.amount,
+                context.created_by,
+            )
             return FakeResult(rows=[row])
 
         raise AssertionError(f"Unexpected SQL: {sql}")
@@ -132,6 +139,7 @@ def _session(
     expense_group: UUID | None = None,
     *,
     expense_payer: UUID = USER_ID,
+    created_by: UUID | None = USER_ID,
     amount: float = 10.0,
 ) -> FakeSession:
     memberships = {group: {USER_ID, MEMBER_ID} for group in member_groups}
@@ -141,6 +149,7 @@ def _session(
                 id=EXPENSE_ID,
                 group_id=expense_group,
                 payer_id=expense_payer,
+                created_by=created_by,
                 amount=amount,
             )
         }
@@ -211,6 +220,7 @@ def test_create_expense_allows_member(
     assert response.status_code == 200
     assert response.json()["group_id"] == str(GROUP_A)
     add_mock.assert_awaited_once()
+    assert add_mock.await_args.args[1] == USER_ID
     assert session.query_log.index("advisory_lock") < session.query_log.index(
         "lock_members"
     )
@@ -243,6 +253,23 @@ def test_create_expense_client_group_id_manipulation_rejected(
     )
 
     assert response.status_code == 403
+    add_mock.assert_not_awaited()
+
+
+def test_create_expense_rejects_client_supplied_creator(
+    make_expenses_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    add_mock = AsyncMock()
+    monkeypatch.setattr(expenses, "add_expense", add_mock)
+
+    response = make_expenses_client(_session({GROUP_A})).post(
+        "/api/expenses/",
+        json={**_payload(), "created_by": str(FOREIGN_ID)},
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 422
     add_mock.assert_not_awaited()
 
 
@@ -434,6 +461,31 @@ def test_update_lock_order_and_cross_group_attempt_rejected(
     assert session.query_log.index("advisory_lock") < session.query_log.index(
         "lock_members"
     )
+
+
+@pytest.mark.parametrize("method", ["put", "delete"])
+@pytest.mark.parametrize("creator", [MEMBER_ID, None], ids=["non-owner", "legacy-null"])
+def test_non_creator_mutations_are_forbidden(
+    make_expenses_client, patch_supabase, monkeypatch, method, creator
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    update_mock = AsyncMock()
+    delete_mock = AsyncMock()
+    monkeypatch.setattr(expense_service, "update_expense", update_mock)
+    monkeypatch.setattr(expense_service, "delete_expense", delete_mock)
+
+    client = make_expenses_client(
+        _session({GROUP_A}, GROUP_A, created_by=creator)
+    )
+    kwargs = {"json": _payload()} if method == "put" else {}
+    response = getattr(client, method)(
+        f"/api/expenses/{EXPENSE_ID}", headers=AUTH_HEADERS, **kwargs
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Only the expense creator may modify this expense"
+    update_mock.assert_not_awaited()
+    delete_mock.assert_not_awaited()
 
 
 def test_update_member_gets_explicit_disabled_response(

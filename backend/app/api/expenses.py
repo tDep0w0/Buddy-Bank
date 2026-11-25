@@ -3,6 +3,7 @@ from app.api.deps import AuthenticatedUser, get_current_user
 from app.api.expense_guards import (
     mutation_disabled,
     require_create_membership,
+    require_expense_owner,
     require_read_context,
     require_write_context,
     validate_participants,
@@ -26,7 +27,7 @@ async def create_expense(
         db, current_user.id, expense.group_id
     )
     validate_participants(expense, member_ids)
-    return await add_expense(expense, db)
+    return await add_expense(expense, current_user.id, db)
 
 
 @router.get("/{expense_id}", response_model=ExpenseRead)
@@ -52,6 +53,7 @@ async def update_expense(
     db: AsyncSession = Depends(get_db),
 ):
     context, _ = await require_write_context(db, current_user.id, expense_id)
+    require_expense_owner(context, current_user.id)
     if expense_data.group_id != context.group_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -66,5 +68,6 @@ async def delete_expense(
     expense_id: uuid.UUID = ...,
     db: AsyncSession = Depends(get_db),
 ):
-    await require_write_context(db, current_user.id, expense_id)
+    context, _ = await require_write_context(db, current_user.id, expense_id)
+    require_expense_owner(context, current_user.id)
     raise mutation_disabled()

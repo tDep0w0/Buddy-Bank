@@ -63,11 +63,15 @@ export type Database = {
           },
         ]
       }
+      // MANUAL UPDATE — pending `supabase gen types typescript` against the
+      // real database after migration 001. created_by is server-owned and is
+      // intentionally omitted from Insert/Update so clients cannot set it.
       expense: {
         Row: {
           amount: number
           category: Database["public"]["Enums"]["expense_category"]
           created_at: string
+          created_by: string | null
           description: string | null
           group_id: string
           id: string

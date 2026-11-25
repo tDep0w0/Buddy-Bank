@@ -357,7 +357,9 @@ class User(Users):
     debt_lender: Mapped[list["Debt"]] = relationship(
         "Debt", foreign_keys="[Debt.lender_id]", back_populates="lender"
     )
-    expense: Mapped[list["Expense"]] = relationship("Expense", back_populates="payer")
+    expense: Mapped[list["Expense"]] = relationship(
+        "Expense", foreign_keys="[Expense.payer_id]", back_populates="payer"
+    )
     friend_request_receiver: Mapped[list["FriendRequest"]] = relationship(
         "FriendRequest",
         foreign_keys="[FriendRequest.receiver_id]",
@@ -466,7 +468,15 @@ class Expense(Base):
             onupdate="CASCADE",
             name="expenses_payer_id_fkey",
         ),
+        ForeignKeyConstraint(
+            ["created_by"],
+            ["user.id"],
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+            name="expenses_created_by_fkey",
+        ),
         PrimaryKeyConstraint("id", name="expenses_pkey"),
+        Index("expense_created_by_idx", "created_by"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -477,6 +487,7 @@ class Expense(Base):
     )
     group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     payer_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     amount: Mapped[float] = mapped_column(Double(53), nullable=False)
     category: Mapped[ExpenseCategory] = mapped_column(
         Enum(
@@ -499,6 +510,7 @@ class Expense(Base):
         category: ExpenseCategory | str = ExpenseCategory.GENERAL,
         description: Optional[str] = None,
         receipt_image_url: Optional[str] = None,
+        created_by: Optional[uuid.UUID | str] = None,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
@@ -516,6 +528,11 @@ class Expense(Base):
         )
         self.description = description
         self.receipt_image_url = receipt_image_url
+        self.created_by = (
+            created_by
+            if created_by is None or isinstance(created_by, uuid.UUID)
+            else uuid.UUID(created_by)
+        )
 
         if id is not None:
             self.id = id if isinstance(id, uuid.UUID) else uuid.UUID(id)
@@ -523,7 +540,9 @@ class Expense(Base):
             self.created_at = created_at
 
     group: Mapped["Group"] = relationship("Group", back_populates="expense")
-    payer: Mapped["User"] = relationship("User", back_populates="expense")
+    payer: Mapped["User"] = relationship(
+        "User", foreign_keys="[Expense.payer_id]", back_populates="expense"
+    )
     receipt_item: Mapped[list["ReceiptItem"]] = relationship(
         "ReceiptItem", back_populates="expense"
     )
