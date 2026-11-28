@@ -10,6 +10,7 @@ import GoogleAuthButton from "../../components/authTab/GoogleAuthButton";
 import AuthFooter from "../../components/authTab/AuthFooter";
 
 import { signInWithEmailPassword, signInWithGoogle } from '../../services/auth';
+import { ensureUserProfile } from '../../services/user';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState("");
@@ -24,6 +25,8 @@ export default function LoginScreen() {
         Alert.alert("Incorrect email or password", res.message);
         return;
       }
+      // Repair legacy accounts that have an auth user but no public.user row.
+      void ensureUserProfile().catch(() => {});
       router.replace("/appTab/groupTab");
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "An unknown error has occurred.");

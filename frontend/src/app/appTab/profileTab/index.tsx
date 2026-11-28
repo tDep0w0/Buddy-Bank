@@ -27,6 +27,7 @@ import { supabase } from "@/services/supabase";
 import { Database } from "@/types/database";
 import { signOut } from '@/services/auth';
 import {
+  ensureUserProfile,
   getUserProfile,
   updateUserProfile,
   uploadAvatar,
@@ -52,6 +53,7 @@ export default function ProfileTab() {
 
   // Backend state snapshot to compare change
   const [serverProfile, setServerProfile] = useState<UserProfile | null>(null);
+  const [profileMissing, setProfileMissing] = useState(false);
 
   const [logoutVisible, setLogoutVisible] = useState(false);
 
@@ -98,14 +100,29 @@ export default function ProfileTab() {
         }
         setUid(id);
 
-        const profile = await getUserProfile(id);
+        const applyProfile = (p: UserProfile) => {
+          setServerProfile(p);
+          setProfileMissing(!p.exists);
+          setEmail(p.email || "");
+          setName(p.realname || "");
+          setUsername(p.username || "");
+          setAvatar(avatarFromImageUrl(p.image_url));
+        };
+
+        let profile = await getUserProfile(id);
         if (!mounted) return;
 
-        setServerProfile(profile);
-        setEmail(profile.email || "");
-        setName(profile.realname || "");
-        setUsername(profile.username || "");
-        setAvatar(avatarFromImageUrl(profile.image_url));
+        // Legacy accounts may have an auth user but no public.user row.
+        if (!profile.exists) {
+          try {
+            await ensureUserProfile();
+            profile = await getUserProfile(id);
+          } catch {
+            // Keep the notice; Save will retry the bootstrap.
+          }
+        }
+        if (!mounted) return;
+        applyProfile(profile);
       } catch (e: any) {
         Alert.alert("Error", e?.message ?? "Failed to load profile");
       } finally {
@@ -179,12 +196,13 @@ export default function ProfileTab() {
         payload.image_url = imageUrlToSave; // <string | null>
       }
 
-      if (Object.keys(payload).length > 0) {
+      if (Object.keys(payload).length > 0 || profileMissing) {
         await updateUserProfile(uid, payload);
       }
 
       const refreshed = await getUserProfile(uid);
       setServerProfile(refreshed);
+      setProfileMissing(!refreshed.exists);
       setEmail(refreshed.email);
       setName(refreshed.realname ?? "");
       setUsername(refreshed.username ?? "");
@@ -223,6 +241,12 @@ export default function ProfileTab() {
     <View style={styles.container}>
       {/* Avatar */}
       <AvatarPicker avatar={avatar} onChangeAvatar={(a) => setAvatar(a)} />
+
+      {profileMissing ? (
+        <Text style={styles.missingNotice}>
+          Chưa có hồ sơ cho tài khoản này. Nhấn Edit rồi Save để tạo.
+        </Text>
+      ) : null}
 
       {/* Name */}
       <ProfileInfoTF
@@ -356,6 +380,13 @@ const styles = StyleSheet.create({
     marginRight: 4,
     fontSize: 18,
     fontWeight: "600",
+  },
+  missingNotice: {
+    color: "#ffcc80",
+    fontSize: 13,
+    textAlign: "center",
+    marginHorizontal: 24,
+    marginBottom: 8,
   },
 
   // modal

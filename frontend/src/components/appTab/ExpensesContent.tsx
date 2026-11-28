@@ -15,6 +15,7 @@ export type GroupExpense = {
 type Props = {
   expenses: GroupExpense[];
   onPressExpense: (expenseId: string) => void;
+  onDeleteExpense?: (expenseId: string) => void;
 };
 
 function isSameDay(a: Date, b: Date) {
@@ -59,7 +60,7 @@ function groupByDate(expenses: GroupExpense[]) {
   return groups;
 }
 
-export default function ExpensesContent({ expenses, onPressExpense }: Props) {
+export default function ExpensesContent({ expenses, onPressExpense, onDeleteExpense }: Props) {
   const groups = groupByDate(expenses);
 
   if (expenses.length === 0) {
@@ -95,6 +96,7 @@ export default function ExpensesContent({ expenses, onPressExpense }: Props) {
                   payer: expense.payer?.username ?? "Unknown",
                 }}
                 onPress={() => onPressExpense(expense.id)}
+                onDelete={() => onDeleteExpense?.(expense.id)}
               />
               {index < group.items.length - 1 && (
                 <View style={styles.separatorLine} />

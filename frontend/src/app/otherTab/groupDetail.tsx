@@ -23,6 +23,7 @@ import AddExpensesButton from "@/components/appTab/AddExpenses";
 import { supabase } from "@/services/supabase";
 import { getGroupInfo } from "@/services/group";
 import { getBalances } from "@/services/balance";
+import { deleteExpense } from "@/services/expense";
 
 type GroupInfo = {
   id: string;
@@ -104,6 +105,18 @@ export default function GroupDetail() {
       setLoading(false);
     }
   }, [groupId]);
+
+  const handleDeleteExpense = useCallback(
+    async (expenseId: string) => {
+      try {
+        await deleteExpense(expenseId);
+        await fetchData();
+      } catch (e: any) {
+        Alert.alert("Không thể xóa chi phí", e?.message ?? "Vui lòng thử lại.");
+      }
+    },
+    [fetchData],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -189,6 +202,7 @@ export default function GroupDetail() {
                   },
                 });
               }}
+              onDeleteExpense={handleDeleteExpense}
             />
             <AddExpensesButton
               onPress={() =>

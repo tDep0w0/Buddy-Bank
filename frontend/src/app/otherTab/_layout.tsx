@@ -1,6 +1,6 @@
 import { Colors } from "@/constants/colors";
 import { Stack, router } from "expo-router";
-import { View, Pressable, Text } from "react-native";
+import { Pressable, Text } from "react-native";
 
 export default function Layout() {
   return (
@@ -24,23 +24,12 @@ export default function Layout() {
           headerLeft: () => (
             <Pressable onPress={() => {
               router.back()
-              console.log("Back Button Pressed")
             }
             }>
               <Text style={{ color: Colors.primary, fontSize: 18, fontWeight: '600' }}>Back</Text>
             </Pressable>
           ),
 
-          headerRight: () => (
-            <View style={{ flexDirection: "row", gap: 16, marginRight: 4, }}>
-              <Pressable onPress={() => {
-                router.back()
-                console.log("Create Button Pressed")
-              }}>
-                <Text style={{ color: Colors.primary, fontSize: 18, fontWeight: "600", }}>Create</Text>
-              </Pressable>
-            </View>
-          ),
         }}
       />
 
@@ -64,7 +53,6 @@ export default function Layout() {
           headerLeft: () => (
             <Pressable onPress={() => {
               router.back()
-              console.log("Back Button Pressed")
             }
             }>
               <Text style={{ color: Colors.primary, fontSize: 18, fontWeight: '600' }}>Back</Text>
@@ -219,7 +207,6 @@ export default function Layout() {
           headerLeft: () => (
             <Pressable onPress={() => {
               router.back()
-              console.log("Back Button Pressed")
             }
             }>
               <Text style={{ color: Colors.primary, fontSize: 18, fontWeight: '600' }}>Cancel</Text>

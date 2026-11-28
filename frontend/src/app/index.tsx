@@ -8,9 +8,15 @@ export default function Index() {
   const [hasSession, setHasSession] = useState<boolean | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setHasSession(!!data.session);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        setHasSession(!!data.session);
+      })
+      .catch(() => {
+        // A failed keychain read must not leave the splash screen spinning.
+        setHasSession(false);
+      });
   }, []);
 
   if (hasSession === null) {

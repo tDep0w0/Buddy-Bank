@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -28,7 +28,9 @@ export default function FriendRequestsScreen() {
   const [userId, setUserId] = useState<string | null>(null);
   const [requests, setRequests] = useState<RequestUI[]>([]);
   const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -40,7 +42,8 @@ export default function FriendRequestsScreen() {
     async (opts?: { silent?: boolean }) => {
       if (!userId) return;
       try {
-        if (!opts?.silent) setLoading(true);
+        if (opts?.silent) setUpdating(true);
+        else setLoading(true);
         const rows = await getFriendRequests(userId);
         setRequests(rows as RequestUI[]);
       } catch (e: any) {
@@ -49,19 +52,18 @@ export default function FriendRequestsScreen() {
           e?.message ?? "An error has occurred.",
         );
       } finally {
-        if (!opts?.silent) setLoading(false);
+        if (opts?.silent) setUpdating(false);
+        else setLoading(false);
       }
     },
     [userId],
   );
 
-  useEffect(() => {
-    if (userId) fetchRequests();
-  }, [userId, fetchRequests]);
-
   useFocusEffect(
     useCallback(() => {
-      if (userId) fetchRequests({ silent: true });
+      if (!userId) return;
+      fetchRequests({ silent: hasLoadedRef.current });
+      hasLoadedRef.current = true;
     }, [userId, fetchRequests]),
   );
 
@@ -105,6 +107,7 @@ export default function FriendRequestsScreen() {
 
   return (
     <View style={styles.container}>
+      {updating ? <Text style={styles.updating}>Updating…</Text> : null}
       <FlatList
         data={requests}
         keyExtractor={(item) => item.user_id}
@@ -141,5 +144,10 @@ const styles = StyleSheet.create({
     color: Colors.textGray,
     textAlign: "center",
     paddingTop: 24,
+  },
+  updating: {
+    color: Colors.textGray,
+    fontSize: 12,
+    marginBottom: 6,
   },
 });

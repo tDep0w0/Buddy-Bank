@@ -1,4 +1,13 @@
+import base64
+import binascii
+import re
+import uuid
+from typing import Any
+
 from app.core.config import supabase
+
+AVATARS_BUCKET = "avatars"
+MAX_AVATAR_BYTES = 5 * 1024 * 1024
 
 
 async def authentication(email: str, password: str):
@@ -68,3 +77,111 @@ async def search_user(user_id: str, q: str, table: str = "user"):
             user["status"] = "normal"
 
     return users
+
+
+def _name_from_email(email: str | None) -> str:
+    base = (email or "user").split("@", 1)[0].lower()
+    base = re.sub(r"[^a-z0-9_]", "", base)[:20] or "user"
+    if len(base) < 3:
+        base = (base + "user")[:3]
+    return base
+
+
+async def upsert_profile(
+    user_id: uuid.UUID,
+    email: str | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Create or update the caller's profile using the service-role client.
+
+    Live RLS on ``public.user`` only grants SELECT, so the client cannot insert
+    a missing row itself. The identity still comes from the verified token,
+    never from the request body.
+    """
+
+    uid = str(user_id)
+    existing_rows = (
+        supabase.table("user")
+        .select("id, username, realname, image_url")
+        .eq("id", uid)
+        .execute()
+        .data
+        or []
+    )
+    existing = existing_rows[0] if existing_rows else {}
+    fallback = _name_from_email(email)
+
+    username = payload.get("username", existing.get("username") or fallback)
+    if "username" in payload or not existing:
+        conflicts = (
+            supabase.table("user")
+            .select("id")
+            .eq("username", username)
+            .execute()
+            .data
+            or []
+        )
+        if any(str(row["id"]) != uid for row in conflicts):
+            username = f"{username}_{uid.replace('-', '')[:8]}"[:24]
+
+    values = {
+        "id": uid,
+        "username": username,
+        "realname": payload.get("realname")
+        or existing.get("realname")
+        or email
+        or fallback,
+        "image_url": (
+            payload["image_url"] if "image_url" in payload else existing.get("image_url")
+        ),
+    }
+
+    result = supabase.table("user").upsert(values, on_conflict="id").execute()
+    return (result.data or [values])[0]
+
+
+def ensure_avatars_bucket() -> None:
+    """Create the public avatar bucket on first use if it is missing."""
+
+    for bucket in supabase.storage.list_buckets():
+        bucket_id = getattr(bucket, "id", None)
+        if bucket_id == AVATARS_BUCKET:
+            return
+    supabase.storage.create_bucket(AVATARS_BUCKET, options={"public": True})
+
+
+async def upload_avatar(user_id: uuid.UUID, data_url: str) -> str:
+    """Store a base64 image in the avatar bucket and return its public URL."""
+
+    match = re.match(
+        r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", data_url, re.DOTALL
+    )
+    if not match:
+        raise ValueError("Invalid image data URL")
+
+    content_type = match.group(1).lower()
+    try:
+        image_bytes = base64.b64decode(match.group(2), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Invalid image data") from exc
+
+    if not image_bytes:
+        raise ValueError("Image is empty")
+    if len(image_bytes) > MAX_AVATAR_BYTES:
+        raise ValueError("Image is too large (max 5 MB)")
+
+    ext = {
+        "image/jpeg": "jpg",
+        "image/jpg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+    }.get(content_type, "jpg")
+
+    ensure_avatars_bucket()
+    path = f"{user_id}/{uuid.uuid4().hex}.{ext}"
+    supabase.storage.from_(AVATARS_BUCKET).upload(
+        path,
+        image_bytes,
+        file_options={"content-type": content_type, "x-upsert": "true"},
+    )
+    return supabase.storage.from_(AVATARS_BUCKET).get_public_url(path)

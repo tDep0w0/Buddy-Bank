@@ -210,13 +210,16 @@ export default function AddExpensesScreen() {
   });
 
   const equalMode = splitMode === "equal" && !review.reviewed;
-  let displayedParticipants = participants;
-  if (equalMode && amountText && included.length) {
+  const displayedParticipants = useMemo(() => {
+    if (!equalMode || !amountText || !included.length) return participants;
     try {
       const shares = new Map(allocateEvenly(parseMoneyToCents(amountText), included.map((member) => member.id)).map((row) => [row.user_id, formatCents(row.amount_cents)]));
-      displayedParticipants = participants.map((member) => ({ ...member, amountText: shares.get(member.id) ?? "" }));
-    } catch { /* Keep incomplete input editable until it parses. */ }
-  }
+      return participants.map((member) => ({ ...member, amountText: shares.get(member.id) ?? "" }));
+    } catch {
+      // Keep incomplete input editable until it parses.
+      return participants;
+    }
+  }, [equalMode, amountText, included, participants]);
   return (
     <View style={styles.screen}>
       {loadingMembers ? <ActivityIndicator color={Colors.primary} style={{ marginTop: 20 }} /> : null}

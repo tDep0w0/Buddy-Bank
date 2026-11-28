@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { Colors } from "../../../constants/colors";
@@ -25,6 +26,8 @@ export default function AddFriendScreen() {
   const [results, setResults] = useState<ResultUI[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const searchSeq = useRef(0);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -39,19 +42,29 @@ export default function AddFriendScreen() {
 
   const runSearch = useCallback(async (q: string) => {
     if (q.length < 2) {
+      searchSeq.current += 1;
       setResults([]);
       setSearched(false);
+      setError(null);
+      setLoading(false);
       return;
     }
+
+    const seq = ++searchSeq.current;
+    setError(null);
     setLoading(true);
     try {
       const users = await searchUsers(q);
+      if (seq !== searchSeq.current) return;
       setResults(users as ResultUI[]);
       setSearched(true);
     } catch (e: any) {
-      Alert.alert("Search failed", e?.message ?? "Please try again.");
+      if (seq !== searchSeq.current) return;
+      setResults([]);
+      setSearched(false);
+      setError(e?.message ?? "Please try again.");
     } finally {
-      setLoading(false);
+      if (seq === searchSeq.current) setLoading(false);
     }
   }, []);
 
@@ -110,8 +123,18 @@ export default function AddFriendScreen() {
 
       {loading ? (
         <ActivityIndicator color={Colors.primary} style={{ marginTop: 16 }} />
-      ) : (
-        <FlatList
+      ) : null}
+
+      {error ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity onPress={() => runSearch(debounced)}>
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      <FlatList
           data={results}
           keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled"
@@ -141,7 +164,6 @@ export default function AddFriendScreen() {
             ) : null
           }
         />
-      )}
     </View>
   );
 }
@@ -201,5 +223,20 @@ const styles = StyleSheet.create({
     color: Colors.textGray,
     textAlign: "center",
     paddingTop: 24,
+  },
+  errorBox: {
+    backgroundColor: "#3a1d1d",
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+  },
+  errorText: {
+    color: "#ffb4b4",
+    fontSize: 13,
+  },
+  retryText: {
+    color: Colors.primary,
+    fontWeight: "700",
+    marginTop: 6,
   },
 });
