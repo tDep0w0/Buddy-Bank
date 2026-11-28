@@ -16,7 +16,8 @@ export type ReviewMember = {
 // ─── Module-level state (singleton) ──────────────────────────────────
 let _items: ReviewItem[] = [];
 let _members: ReviewMember[] = [];
-let _receiptImageUrl = "";
+let _receiptPath = "";
+let _groupId = "";
 let _totalBillCents = 0;
 let _reviewed = false;
 
@@ -34,12 +35,14 @@ export const reviewStore = {
   init(data: {
     items: ReviewItem[];
     members: ReviewMember[];
-    receiptImageUrl: string;
+    receiptPath: string;
+    groupId: string;
     totalBillCents: number;
   }) {
     _items = [...data.items];
     _members = [...data.members];
-    _receiptImageUrl = data.receiptImageUrl;
+    _receiptPath = data.receiptPath;
+    _groupId = data.groupId;
     _totalBillCents = data.totalBillCents;
     _reviewed = false;
     emit();
@@ -48,7 +51,8 @@ export const reviewStore = {
   // ── Getters ──
   getItems: () => _items,
   getMembers: () => _members,
-  getReceiptImageUrl: () => _receiptImageUrl,
+  getReceiptPath: () => _receiptPath,
+  getGroupId: () => _groupId,
   getTotalBillCents: () => _totalBillCents,
   isReviewed: () => _reviewed,
   setReviewed(value: boolean) {
@@ -76,7 +80,8 @@ export const reviewStore = {
   reset() {
     _items = [];
     _members = [];
-    _receiptImageUrl = "";
+    _receiptPath = "";
+    _groupId = "";
     _totalBillCents = 0;
     _reviewed = false;
     emit();
@@ -102,7 +107,8 @@ export function useReviewStore() {
   return {
     items: reviewStore.getItems(),
     members: reviewStore.getMembers(),
-    receiptImageUrl: reviewStore.getReceiptImageUrl(),
+    receiptPath: reviewStore.getReceiptPath(),
+    groupId: reviewStore.getGroupId(),
     totalBillCents: reviewStore.getTotalBillCents(),
     reviewed: reviewStore.isReviewed(),
   };

@@ -12,7 +12,7 @@ import { useReviewStore, reviewStore } from "@/services/reviewStore";
 import { allocateEvenly, aggregateItemAllocations, formatCents } from "@/services/money";
 
 export default function ReviewItemsScreen() {
-  const { items, members, receiptImageUrl } = useReviewStore();
+  const { items, members, receiptPath, groupId } = useReviewStore();
   const totalCents = items.reduce((sum, item) => sum + item.priceCents, 0);
   const allocations = useMemo(() => aggregateItemAllocations(items.map((item) => ({
     allocations: item.sharedWith.length ? allocateEvenly(item.priceCents, item.sharedWith).map((row) => ({ user_id: row.user_id, amount_cents: row.amount_cents })) : [],
@@ -30,7 +30,7 @@ export default function ReviewItemsScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.topCard}>
           <TotalBillCard totalCents={totalCents} />
-          <ViewReceiptButton receiptImageUrl={receiptImageUrl} />
+          <ViewReceiptButton receiptPath={receiptPath} groupId={groupId} />
           <Text style={styles.helper}>Item total: ${formatCents(totalCents)}. This exact amount becomes the expense total.</Text>
           {invalidItems ? <Text style={styles.error}>Every item must have a positive price and at least one participant.</Text> : null}
         </View>
@@ -44,7 +44,7 @@ export default function ReviewItemsScreen() {
           Alert.alert("Review incomplete", "Add valid receipt items and assign at least one group member to each.");
           return;
         }
-        reviewStore.init({ items, members, receiptImageUrl, totalBillCents: totalCents });
+        reviewStore.init({ items, members, receiptPath, groupId, totalBillCents: totalCents });
         reviewStore.setReviewed(true);
         router.back();
       }} />

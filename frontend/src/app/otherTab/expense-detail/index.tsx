@@ -77,7 +77,7 @@ export default function ExpenseDetailScreen() {
         <ExpenseHero title={expense.description} payer={names[expense.payer_id] ?? "Group member"} dateStr={new Date(expense.created_at).toLocaleString()} amountCents={parseMoneyToCents(expense.amount)} category={categoryNames[expense.category] ?? expense.category} />
         {canDelete ? <TouchableOpacity disabled={deleting} style={styles.delete} onPress={remove}><Text style={styles.deleteText}>{deleting ? "Deleting…" : "Delete expense"}</Text></TouchableOpacity> : null}
         {!expense.created_by ? <Text style={styles.legacy}>Legacy expense: ownership is unknown, so it cannot be changed.</Text> : null}
-        <ItemsCard items={items} receiptImageUrl={expense.receipt_image_url} onPressItem={setSheetItem} />
+        <ItemsCard items={items} receiptPath={expense.receipt_image_url} groupId={expense.group_id} onPressItem={setSheetItem} />
         <SplitBreakdownCard rows={splits} />
       </ScrollView>
       <ItemDetailSheet visible={!!sheetItem} item={sheetItem ?? undefined} onClose={() => setSheetItem(null)} />

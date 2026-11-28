@@ -140,23 +140,13 @@ export async function updateGroup(
   if (error) throw error;
 }
 
-export async function deleteGroup(userId: string, groupId: string) {
-  // Check if user is in the group
-  const { data, error: checkError } = await supabase
-    .from("user_group")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("group_id", groupId);
-
-  if (checkError) throw checkError;
-
-  if (!data || data.length === 0) throw new Error("User is not in the group");
-
-  // Delete the group
-  const { error: deleteError } = await supabase
-    .from("group")
-    .delete()
-    .eq("id", groupId);
-
-  if (deleteError) throw deleteError;
+/**
+ * Direct group deletion is intentionally disabled. Migration 004 blocks it
+ * server-side until a safe archival workflow exists; the client must fail
+ * closed instead of exposing a helper that can never succeed.
+ */
+export async function deleteGroup(_userId: string, _groupId: string): Promise<never> {
+  throw new Error(
+    "Group deletion is disabled until a safe archival workflow is available.",
+  );
 }
