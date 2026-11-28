@@ -19,7 +19,7 @@ Phases 7–10 were merged to `main` by PR #4. Phase 11 (G01–G06, H01–H18) is
 - Mobile tooling: `npx expo install --check` → dependencies up to date; `npx expo-doctor` → 18/18. Phase 10 iOS export → `entry-05b89ff1e1c825a54d32fe23f8c07f98.hbc` (4.33 MB); Phase 11 iOS export → `entry-265863e5c46fdcba50183aa1b85154a3.hbc` (4.41 MB).
 - GitHub Actions: [PR #4](https://github.com/tDep0w0/Buddy-Bank/pull/4) passed all three required jobs — backend (1m45s), frontend (1m17s) and secret-scan (7s). Device/Hosted checks are local-only evidence and are not CI claims.
 - BLOCKED: hosted Auth, RLS, PostgREST RPC, Storage, private bucket, generated types, migrations, approved provider extraction; authenticated mobile E2E, multi-device refresh, physical iPhone, real camera/gallery, VoiceOver/real accessibility and reduced-motion/haptic/cache verification.
-- Simulator: Expo Go 54 on the booted iPhone 16 Plus rendered the current iOS bundle from dummy loopback configuration (`iOS Bundled 749ms`, 1514 modules); OCR showed the sign-in screen only. `npx expo start --ios` could not auto-open Simulator because `xcode-select` points away from `/Applications/Xcode.app`, so the URL was opened with `simctl`. No authenticated Phase 10 screen or financial flow was exercised.
+- Simulator: Expo Go 54 on the booted iPhone 16 Plus rendered the Phase 10 bundle (`iOS Bundled 749ms`, 1514 modules) and the Phase 11 bundle (`iOS Bundled 1795ms`, 1542 modules) from dummy loopback configuration; OCR showed the sign-in screen only. `npx expo start --ios` could not auto-open Simulator because `xcode-select` points away from `/Applications/Xcode.app`, so the URL was opened with `simctl`. No authenticated Home, Spending or financial flow was exercised.
 
 ## 13–14. Startup and Git
 

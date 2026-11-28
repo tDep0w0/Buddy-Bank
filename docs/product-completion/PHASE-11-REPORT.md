@@ -23,6 +23,7 @@
 | Expo dependencies | `npx expo install --check` → `Dependencies are up to date` |
 | Expo Doctor | `npx expo-doctor` → `18/18 checks passed. No issues detected!` |
 | iOS export | `npx expo export --platform ios` → `entry-265863e5c46fdcba50183aa1b85154a3.hbc` (4.41 MB) |
+| Simulator | Expo Go 54 on the booted iPhone 16 Plus rendered the current bundle from dummy loopback config (`iOS Bundled 1795ms`, 1542 modules); OCR showed the sign-in screen only. `simctl openurl` was used because `xcode-select` points away from `/Applications/Xcode.app`. No authenticated Home or Spending flow was exercised. |
 
 Backend was unchanged in Phase 11; its Phase 10 evidence remains `251 passed, 4 warnings in 32.10s` against disposable PostgreSQL. See [test strategy](TEST-STRATEGY.md).
 
