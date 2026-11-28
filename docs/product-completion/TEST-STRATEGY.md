@@ -1,8 +1,16 @@
 # Test strategy
 
-**Phase 8 checkpoint:** 218 PostgreSQL/backend and 59 frontend tests passed (see [exact evidence](PHASE-08-REPORT.md)). Upgrade integration tests start from legacy fixtures and verify pre-010 hashes, paid history, and simultaneous lifecycle/financial requests against real PostgreSQL. Fresh install uses the exact sanitized renderer in a separate schema rehearsal. Auth exchanges, receipt AI and Storage calls are mocked or represented by stand-ins locally. The [isolated Supabase runbook](SUPABASE-TEST-SETUP.md) defines actual provider/Storage, Simulator/iPhone and multi-account E2E; a render or `/health` response cannot satisfy those gates.
+**Phase 9 checkpoint:** **236 PostgreSQL/backend and 66 frontend tests passed** (see [exact evidence](PHASE-09-REPORT.md)); the retained Phase 8 checkpoint was 218/59. Upgrade integration tests start from legacy fixtures and verify pre-010 hashes, paid history, and simultaneous lifecycle/financial requests against real PostgreSQL. Fresh install uses the exact sanitized renderer in a separate schema rehearsal. Auth exchanges, receipt AI and Storage calls are mocked or represented by stand-ins locally. The [isolated Supabase runbook](SUPABASE-TEST-SETUP.md) defines actual provider/Storage, Simulator/iPhone and multi-account E2E; a render or `/health` response cannot satisfy those gates.
 
 Use unit tests for exact arithmetic, validators, DTOs, drafts and navigation decisions. Integration tests exercise FastAPI + PostgreSQL transactions, authorization and two-request races; test absence of unauthorized writes as well as response status. Keep RLS/RPC/Storage SQL rehearsals separate from actual Supabase integration. Run unit and database suites before checkpoints; no silent skips when integration is expected.
+
+Phase 9 adds these local layers:
+
+- Exact vectors: `$120` percentage/shares, 3 drinks `$18` at `2:1`, cent remainders and lexical ties, zero-cent calculated allocations and max weights.
+- PostgreSQL migration/upgrade: one backfilled payer per legacy expense, deferred alias/total checks, receipt metadata preservation, immutable refund triggers and unchanged balances/debts/settlements.
+- Financial races: two concurrent refunds capped at remaining payer contribution, refund-versus-edit/delete, stale `If-Match`, actor-scoped replay equality, archive rejection and zero-sum restoration after settlement.
+- Receipt unit/integration: strict extraction schema, hostile/malformed/timeouts, `$57.15` reconciliation to `[1905, 2540, 1270]` cents, `$60.00` blocked by `$2.85`, quantity rules, persistence, mismatch rejection and versioned endpoint statuses.
+- Frontend units: reconciler, item allocation, decimal-cent parsing, scoped draft isolation/CAS/replay and stale request guard. UI-only paths (attach-gallery review, batch assignment, camera/physical iPhone) remain explicitly **IMPLEMENTED**, not **TESTED** on a device.
 
 ```bash
 docker run --rm -d --name buddy-bank-product-test \

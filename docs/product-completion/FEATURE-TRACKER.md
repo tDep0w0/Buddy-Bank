@@ -37,29 +37,31 @@ Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCK
 
 ## Phase 9
 
+Statuses apply to the full acceptance criteria, not just code presence. `TESTED` means deterministic local unit/PostgreSQL evidence; `IMPLEMENTED` means compiled code/UI without a dedicated device E2E. No Phase 9 acceptance is `VERIFIED` without an approved hosted/device run.
+
 | ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| C01 | Percentage split | A01 | NOT STARTED | $120 50/30/20, exact 100%, exact remainder | — |
-| C02 | Shares split | A01 | NOT STARTED | $120 2:1:1, positive weights and exact remainder | — |
-| C03 | Multiple payers | A01 B01 T01 | NOT STARTED | $120 example and migrated single contribution, edit/delete zero sum | — |
-| C04 | Expense search | A07 T10 D01 | NOT STARTED | Description/merchant, stale guard and paged query | — |
-| C05 | Expense filters | A07 C03 T10 | NOT STARTED | Combined date/category/payer/participant and clear all | — |
-| C06 | Expense sorting | A07 T10 | NOT STARTED | Stable asc/desc for dates and amounts, tie test | — |
-| C07 | Expense drafts | A08 A10 I10 | NOT STARTED | Restore/discard scoped form, no cross-session data | — |
-| C08 | Non-AI attachment | A08 T08 | NOT STARTED | Preview/replace/remove under private authorization | — |
-| C11 | Refunds | C03 F01 T12 | NOT STARTED | Full/partial/refund after payment, overshoot/concurrent cap and history | — |
-| D01 | Merchant recognition | D03 | NOT STARTED | Optional structured merchant and editable suggestion | — |
-| D02 | Receipt date recognition | D03 | NOT STARTED | Optional ISO date and editable suggestion, no invented data | — |
-| D03 | Structured extraction | T08 | NOT STARTED | Strict schema for metadata/items/adjustments; reject unmappable model responses | — |
-| D04 | Receipt adjustments | D03 C02 | NOT STARTED | Tax/tip/fee/discount cent allocation, nonnegative payables | — |
-| D05 | Reconciliation | D04 | NOT STARTED | $45 + $3.15 + $9 = $57.15 and exact allocations | — |
-| D06 | Mismatch warnings | D05 | NOT STARTED | Missing/inconsistent totals require correction, no fake balancing item | — |
-| D07 | Select all per item | A08 | NOT STARTED | Toggle valid participants and reject unallocated lines | — |
-| D08 | Batch assignment | D07 | NOT STARTED | Assign selected lines without changing unrelated lines | — |
-| D09 | Image preparation | T08 | NOT STARTED | Size/type/preview/crop/rotation as platform supports | — |
-| D10 | Manual itemized | A04 A08 | IMPLEMENTED | Create/edit/delete/allocate without AI or image | Shared receipt editor available without image; mobile acceptance pending |
-| D11 | Retry and cancel | A08 T05 | NOT STARTED | Cancellation/timeout/retry, prior draft survives, ignore stale results | — |
-| D12 | Advanced item splitting | C02 D05 | NOT STARTED | 3 drinks $18 → $12/$6, exact per-item allocations | — |
+| C01 | Percentage split | A01 | TESTED | $120 50/30/20, exact 100%, exact remainder | Basis-point schema, `test_exact_rules`, UI mode; no device E2E |
+| C02 | Shares split | A01 | TESTED | $120 2:1:1, positive weights and exact remainder | `test_exact_rules`, stable lexical tie rule; no device E2E |
+| C03 | Multiple payers | A01 B01 T01 | TESTED | $120 example and migrated single contribution, edit/delete zero sum | Migration 012, `test_multiple_payer_partial_and_full_refunds` |
+| C04 | Expense search | A07 T10 D01 | TESTED | Description/merchant, stale guard and paged query | `test_combined_search_secondary_payer_and_order`, secure `/api/expenses/search` |
+| C05 | Expense filters | A07 C03 T10 | TESTED | Combined date/category/payer/participant and clear all | Same combined integration test; form filter controls compiled |
+| C06 | Expense sorting | A07 T10 | TESTED | Stable asc/desc for dates and amounts, tie test | Same combined integration test with bounded offset |
+| C07 | Expense drafts | A08 A10 I10 | TESTED | Restore/discard scoped form, no cross-session data | `expenseDraft.test.ts`; project/account/group/mode/expense isolation, no hosted switch test |
+| C08 | Non-AI attachment | A08 T08 | IMPLEMENTED | Preview/replace/remove under private authorization | Separate attach action, image preparation and backend Storage ownership tests; camera/gallery not exercised |
+| C11 | Refunds | C03 F01 T12 | TESTED | Full/partial/refund after payment, overshoot/concurrent cap and history | `test_refunds.py`, migration 013, immutable triggers and settlement race |
+| D01 | Merchant recognition | D03 | TESTED | Optional structured merchant and editable suggestion | `receiptV1.test.ts`, `test_receipt_reconciliation.py` |
+| D02 | Receipt date recognition | D03 | TESTED | Optional ISO date and editable suggestion, no invented data | Strict extraction schema and user-only date acceptance |
+| D03 | Structured extraction | T08 | TESTED | Strict schema for metadata/items/adjustments; reject unmappable model responses | `test_receipt_v1.py`, versioned endpoint 502/504/422 tests |
+| D04 | Receipt adjustments | D03 C02 | TESTED | Tax/tip/fee/discount cent allocation, nonnegative payables | `receiptV1.test.ts`, editable review controls |
+| D05 | Reconciliation | D04 | TESTED | $45 + $3.15 + $9 = $57.15 and exact allocations | $57.15, $100.30 and quantity integration tests |
+| D06 | Mismatch warnings | D05 | TESTED | Missing/inconsistent totals require correction, no fake balancing item | $2.85 mismatch blocked, missing lines and non-USD rejected |
+| D07 | Select all per item | A08 | IMPLEMENTED | Toggle valid participants and reject unallocated lines | Item editor and validation; no UI E2E |
+| D08 | Batch assignment | D07 | IMPLEMENTED | Assign selected lines without changing unrelated lines | Batch review control; no UI E2E |
+| D09 | Image preparation | T08 | IMPLEMENTED | Size/type/preview/crop/rotation as platform supports | `receiptImage.ts`, Expo export and dependency check; no physical camera test |
+| D10 | Manual itemized | A04 A08 | IMPLEMENTED | Create/edit/delete/allocate without AI or image | Shared receipt editor from Phase 7; mobile acceptance pending |
+| D11 | Retry and cancel | A08 T05 | IMPLEMENTED | Cancellation/timeout/retry, prior draft survives, ignore stale results | Latest-request guard, retry intents and local latest-request test; no receipt UI E2E |
+| D12 | Advanced item splitting | C02 D05 | TESTED | 3 drinks $18 → $12/$6, exact per-item allocations | `itemAllocation.test.ts`, item quantity integration test |
 
 ## Phase 10
 

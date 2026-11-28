@@ -36,6 +36,10 @@ Live read-only state (no writes were performed):
 | `007_settlements.sql` | Settlement history, independent debt-row ID and partial unique key for current unpaid obligations |
 | `008_account_deletion.sql` | Not prepared: account retention/pseudonymous identity needs owner approval first |
 | `009_expense_create_requests.sql` | Phase 7: backend-only request keys and original response snapshots for replay-safe expense creation |
+| `010_expense_occurrence_date.sql` | Phase 7/8: nullable local purchase `DATE`, independent of insertion time |
+| `011_group_lifecycle.sql` | Phase 8: group owner/archive/role/active state and durable invitations |
+| `012_expense_payers_and_rules.sql` | Phase 9: authoritative payer contributions, exact split rules and receipt metadata |
+| `013_expense_refunds.sql` | Phase 9: immutable append-only refunds and proportional participant reversals |
 
 Scripts are idempotent where practical (`CREATE OR REPLACE`,
 `DROP POLICY IF EXISTS`, guarded DO blocks). Never put secrets in these files.
@@ -90,11 +94,16 @@ float-writing app instances before step 5 and deploy the Decimal backend with it
      database. TypeScript `number` is transport/display only; never use it for
      money arithmetic.
 
-On the product-completion branch, include `009` before deploying the keyed
-expense client, after `001`–`007` and their review gates (008 is unimplemented).
-Apply it once with the approved direct database role in an isolated rehearsal
-first. See the [product migration plan](../../docs/product-completion/DATABASE-MIGRATION-PLAN.md)
-for grants and replay-safe recovery; do not drop successful request records once writes are served.
+On the product-completion branch, apply `009`–`013` in numeric order after
+`001`–`007` and their review gates (008 remains unimplemented). Include `009`
+before deploying the keyed expense client, `012` before advanced payer/rule
+clients, and `013` before refund clients. Stop incompatible legacy financial
+writers during the same window. Apply once with the approved direct database
+role in an isolated rehearsal first; use
+`bash scripts/render-supabase-test-schema.sh` for the exact fresh-install batch.
+See the [product migration plan](../../docs/product-completion/DATABASE-MIGRATION-PLAN.md)
+for grants, checksums and replay-safe recovery; do not drop successful request
+records, payer contributions or refund history once writes are served.
 
 ## Disposable-database rehearsal evidence
 
@@ -129,3 +138,8 @@ and `007` in the order above, then re-applied `007` to confirm stability.
   reverting clients/backend to the public URL flow (not recommended).
 - `007` requires restoring the captured debt primary key/index definitions and
   dropping the settlement table; do not delete legacy paid debt rows.
+- `009`–`011` must retain request/invite/owner/archive history if writes occurred;
+  restore the captured snapshot before traffic resumes, never regrant legacy RPCs.
+- `012` and `013` cannot be dropped once writes are served without destroying
+  authoritative payer and immutable refund records. Use a reviewed forward repair;
+  before traffic resumes, revert the app and restore the pre-apply snapshot.
