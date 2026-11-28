@@ -28,7 +28,9 @@ export default function GroupPhotoPicker({ avatarUrl, onChangeAvatar }: GroupPho
       <ImagePickerModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onPick={(uri) => onChangeAvatar(uri)}
+        onPick={(value) => {
+          onChangeAvatar(value.type === "photo" ? value.uri : `default:${value.key}`);
+        }}
       />
     </View>
   );

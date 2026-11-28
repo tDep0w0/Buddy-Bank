@@ -1,9 +1,10 @@
 import { View, StyleSheet, Text } from 'react-native';
 import { Colors } from '@/constants/colors'
+import { formatCents } from '@/services/money';
 
 type Expense = {
-  my: number;
-  total: number;
+  myCents: number;
+  totalCents: number;
 };
 
 export default function HeaderExpenses({expense} : {expense: Expense}){
@@ -11,11 +12,11 @@ export default function HeaderExpenses({expense} : {expense: Expense}){
     <View style={styles.container}>
       <View style={styles.ele}>
         <Text style={styles.title}>MY EXPENSES</Text>
-        <Text style={styles.my}>${expense.my}</Text>
+        <Text style={styles.my}>${formatCents(expense.myCents)}</Text>
       </View>
       <View style={styles.ele}>
         <Text style={styles.title}>TOTAL EXPENSES</Text>
-        <Text style={styles.total}>${expense.total}</Text>
+        <Text style={styles.total}>${formatCents(expense.totalCents)}</Text>
       </View>
     </View>
   );

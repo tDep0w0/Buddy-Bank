@@ -2,13 +2,13 @@ import React from 'react';
 import { Modal, View, Text, StyleSheet, Image } from 'react-native';
 import { Colors } from '@/constants/colors';
 import type { DetailItem } from './ItemCard';
+import { formatCents } from '@/services/money';
 
 export default function ItemDetailSheet({
   visible, item, onClose,
 }: { visible: boolean; item?: DetailItem; onClose: () => void }) {
   if (!item) return null;
 
-  const perPerson = item.sharedWith.length ? item.price / item.sharedWith.length : item.price;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -16,15 +16,15 @@ export default function ItemDetailSheet({
         <View style={styles.sheet} onTouchEnd={(e) => e.stopPropagation()}>
           <View style={styles.grabber} />
           <Text style={styles.name}>{item.name}</Text>
-          <Text style={styles.amount}>${item.price.toFixed(2)}</Text>
+          <Text style={styles.amount}>${formatCents(item.priceCents)}</Text>
           <Text style={styles.sharedPill}>SHARED</Text>
 
           <View style={{ height: 12 }} />
-          {item.sharedWith.map((uid) => (
-            <View key={uid} style={styles.row}>
+          {item.allocations.map((allocation) => (
+            <View key={allocation.userId} style={styles.row}>
               <Image source={require('../../../../assets/images/default_ava.jpg')} style={styles.ava} />
-              <Text style={styles.person}>Alice</Text>
-              <Text style={styles.right}>${perPerson.toFixed(2)}</Text>
+              <Text style={styles.person}>{allocation.name}</Text>
+              <Text style={styles.right}>${formatCents(allocation.amountCents)}</Text>
             </View>
           ))}
         </View>

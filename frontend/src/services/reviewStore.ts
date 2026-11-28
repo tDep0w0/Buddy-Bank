@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 export type ReviewItem = {
   id: string;
   name: string;
-  price: number;
+  priceCents: number;
   sharedWith: string[];
 };
 
@@ -17,7 +17,8 @@ export type ReviewMember = {
 let _items: ReviewItem[] = [];
 let _members: ReviewMember[] = [];
 let _receiptImageUrl = "";
-let _totalBill = 0;
+let _totalBillCents = 0;
+let _reviewed = false;
 
 const _listeners = new Set<() => void>();
 function emit() {
@@ -34,12 +35,13 @@ export const reviewStore = {
     items: ReviewItem[];
     members: ReviewMember[];
     receiptImageUrl: string;
-    totalBill: number;
+    totalBillCents: number;
   }) {
     _items = [...data.items];
     _members = [...data.members];
     _receiptImageUrl = data.receiptImageUrl;
-    _totalBill = data.totalBill;
+    _totalBillCents = data.totalBillCents;
+    _reviewed = false;
     emit();
   },
 
@@ -47,7 +49,12 @@ export const reviewStore = {
   getItems: () => _items,
   getMembers: () => _members,
   getReceiptImageUrl: () => _receiptImageUrl,
-  getTotalBill: () => _totalBill,
+  getTotalBillCents: () => _totalBillCents,
+  isReviewed: () => _reviewed,
+  setReviewed(value: boolean) {
+    _reviewed = value;
+    emit();
+  },
 
   // ── Mutators ──
   addItem(item: ReviewItem) {
@@ -70,7 +77,8 @@ export const reviewStore = {
     _items = [];
     _members = [];
     _receiptImageUrl = "";
-    _totalBill = 0;
+    _totalBillCents = 0;
+    _reviewed = false;
     emit();
   },
 };
@@ -95,6 +103,7 @@ export function useReviewStore() {
     items: reviewStore.getItems(),
     members: reviewStore.getMembers(),
     receiptImageUrl: reviewStore.getReceiptImageUrl(),
-    totalBill: reviewStore.getTotalBill(),
+    totalBillCents: reviewStore.getTotalBillCents(),
+    reviewed: reviewStore.isReviewed(),
   };
 }

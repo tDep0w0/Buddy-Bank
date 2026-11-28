@@ -1,14 +1,15 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Colors } from '@/constants/colors';
+import { formatCents } from '@/services/money';
 
-type Props = { total: number };
+type Props = { totalCents: number };
 
-export default function TotalBillCard({ total }: Props) {
+export default function TotalBillCard({ totalCents }: Props) {
   return (
     <View style={styles.card}>
       <Text style={styles.label}>TOTAL BILL</Text>
-      <Text style={styles.amount}>${total.toFixed(2)}</Text>
+      <Text style={styles.amount}>${formatCents(totalCents)}</Text>
     </View>
   );
 }

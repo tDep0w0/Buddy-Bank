@@ -46,8 +46,8 @@ export default function GroupDetail() {
   );
 
   const [group, setGroup] = useState<GroupInfo | null>(null);
-  const [userExpense, setUserExpense] = useState(0);
-  const [totalExpense, setTotalExpense] = useState(0);
+  const [userExpenseCents, setUserExpenseCents] = useState(0);
+  const [totalExpenseCents, setTotalExpenseCents] = useState(0);
   const [expenses, setExpenses] = useState<GroupExpense[]>([]);
   const [balances, setBalances] = useState<GroupBalance[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,8 +94,8 @@ export default function GroupDetail() {
       ]);
 
       setGroup(info.group as GroupInfo);
-      setUserExpense(Number(info.userExpense) || 0);
-      setTotalExpense(Number(info.totalExpense) || 0);
+      setUserExpenseCents(info.userExpenseCents);
+      setTotalExpenseCents(info.totalExpenseCents);
       setExpenses((info.expenses ?? []) as GroupExpense[]);
       setBalances(balanceRows as GroupBalance[]);
     } catch (e: any) {
@@ -173,7 +173,7 @@ export default function GroupDetail() {
         {activeTab === "expenses" ? (
           <View style={styles.expense}>
             <HeaderExpenses
-              expense={{ my: userExpense, total: totalExpense }}
+              expense={{ myCents: userExpenseCents, totalCents: totalExpenseCents }}
             />
             <ExpensesContent
               expenses={expenses}
@@ -215,7 +215,10 @@ export default function GroupDetail() {
         }}
         onDelete={() => {
           setModalVisible(false);
-          Alert.alert("Coming soon", "Deleting groups is not available yet.");
+          Alert.alert(
+            "Group deletion disabled",
+            "Groups may contain financial history. Deletion stays disabled until a safe archival flow is available.",
+          );
         }}
         position={modalPosition}
       />

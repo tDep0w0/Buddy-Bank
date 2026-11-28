@@ -6,7 +6,7 @@ import { Colors } from '@/constants/colors';
 
 export type ExpenseInfo = {
   name: string;
-  amount: number;
+  amount: string;
   time: string;
   payer: string;
 };
