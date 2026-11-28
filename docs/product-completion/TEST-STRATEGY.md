@@ -1,5 +1,7 @@
 # Test strategy
 
+**Phase 8 checkpoint:** 218 PostgreSQL/backend and 59 frontend tests passed (see [exact evidence](PHASE-08-REPORT.md)). Upgrade integration tests start from legacy fixtures and verify pre-010 hashes, paid history, and simultaneous lifecycle/financial requests against real PostgreSQL. Fresh install uses the exact sanitized renderer in a separate schema rehearsal. Auth exchanges, receipt AI and Storage calls are mocked or represented by stand-ins locally. The [isolated Supabase runbook](SUPABASE-TEST-SETUP.md) defines actual provider/Storage, Simulator/iPhone and multi-account E2E; a render or `/health` response cannot satisfy those gates.
+
 Use unit tests for exact arithmetic, validators, DTOs, drafts and navigation decisions. Integration tests exercise FastAPI + PostgreSQL transactions, authorization and two-request races; test absence of unauthorized writes as well as response status. Keep RLS/RPC/Storage SQL rehearsals separate from actual Supabase integration. Run unit and database suites before checkpoints; no silent skips when integration is expected.
 
 ```bash

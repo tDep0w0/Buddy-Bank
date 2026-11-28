@@ -2,6 +2,10 @@
 
 **Accepted boundaries**
 
+**Phase 8 elaborations:** A group's owner is its single `owner_id` referencing an active membership via a deferred FK; Admin and Member are the only assignable membership roles. Transfers leave the former owner Admin. Inactive membership stays for history but is not access; archive keeps active reads. Reversing an expense involving an inactive participant is disallowed. Invitation history is durable, recipient acceptance is the only enrollment path, and stale invitations are cancelled under the group lock. The [permission matrix](PHASE-08-REPORT.md#effective-permission-matrix) defines exceptions.
+
+Calendar dates are nullable, not instants; legacy nulls show UTC recorded dates with explicit unknown purchase date. Receipt scanning may suggest a date, but only user acceptance can persist it. OAuth callbacks, email confirmation and recovery are distinct; runtime redirect configuration is independent of the API host and native PKCE uses Expo cryptographic primitives. Local tests and provider/runtime acceptance are separate gates.
+
 1. Retain Expo 54, Expo Router, FastAPI, async SQLAlchemy and Supabase. Financial and privileged writes derive identity from verified auth; API authorization does not depend on hidden controls or legacy client grants.
 2. Keep Decimal, NUMERIC and decimal strings across API boundaries. Frontend inputs map to checked integer cents. Weighted allocations use largest remainder with stable user-ID ties; percentage input uses scaled integers summing exactly to 100%. No silent rebalance of imported data.
 3. Keep one PostgreSQL transaction per financial mutation: group advisory lock, memberships locked in user-ID order, then resource and authorization recheck. Group membership/archive operations use the same order. Avoid storage/provider calls under a financial lock when practicable; account for race boundaries and compensate via delayed cleanup, not unscoped deletes.

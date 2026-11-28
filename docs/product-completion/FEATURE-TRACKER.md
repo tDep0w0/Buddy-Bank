@@ -9,15 +9,15 @@ Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCK
 | ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | A01 | Expense edit | A05 A08 A10 A11 | TESTED | Owner/manual/itemized/settled/concurrent PUT and hydrated cancel; old contribution reversed exactly | PostgreSQL edit races, exact item shares, receipt retention/removal and post-settlement invariants; mobile write flow not verified |
-| A02 | Group edit | T01 | NOT STARTED | Authorized settings/add-only and history regression; no member removal | — |
+| A02 | Group edit | T01 | TESTED | Owner/Admin name/photo settings and invitation controls | PostgreSQL permission tests and UI predicates; authenticated device acceptance blocked |
 | A03 | Friend balances | Current debt projection; F02 extends it | TESTED | Across shared groups actual gross directed debt, no fabricated net settlement | PostgreSQL excludes paid, non-friend and non-shared group debt; cent-exact DTO |
 | A04 | Remove receipt sample fallback | A08 | IMPLEMENTED | Retry, choose another image, manual and manual-item paths; no sample save | Removed sample route; tests cover draft logic, not interactive fallback |
 | A05 | Owner actions | T01 | TESTED | Owner-only UI and API; unknown creator immutable | Ownership predicate and non-owner/legacy route regression; hosted RLS rollout pending |
 | A06 | Group search | — | TESTED | Case-insensitive partial/empty/no-match, null relations and stale requests | Mocked PostgREST builder and latest-request tests; live UI not verified |
-| A07 | Occurrence date | T01 D02 | NOT STARTED | Date round trip without timezone shift; legacy dates NULL; sort/filter | — |
+| A07 | Occurrence date | T01 D02 | TESTED | Nullable calendar date, sorting, filter and explicit receipt suggestion | Round trip, upgrade and date parser tests; real scan/device acceptance blocked |
 | A08 | Receipt draft isolation | I10 | TESTED | Route/account/group/mode/expense separation; cancel/commit cleanup and stale scan events | Store and signing authorization tests; no real account-switch E2E |
-| A09 | Auth redirects and Google OAuth | I10 | BLOCKED | Runtime-specific callback, PKCE, cancellation, reset and actual provider verification | Runtime flow implementation remains pending; provider E2E requires approved disposable Supabase and callback configuration |
-| A10 | Form preservation | A08 A07 | IN PROGRESS | Refocus keeps entered money, draft and selections, with explicit membership handling | Existing values and custom selections preserved in tests, date integration and mobile acceptance pending |
+| A09 | Auth redirects and Google OAuth | I10 | TESTED | Runtime-specific callback, PKCE, cancellation, reset and actual provider verification | Mocked callbacks and unauthenticated simulator smoke; provider E2E blocked on the approved isolated project |
+| A10 | Form preservation | A08 A07 | TESTED | Refocus keeps entered money, dates, draft and selections, with explicit membership handling | Hydration, refocus and draft-scope regressions pass; authenticated mobile journey blocked |
 | A11 | Expense idempotency | T01 | TESTED | Same-key replay, payload conflict, parallel retry/rollback and stale update check | Migration 009 PostgreSQL replay and rollback; in-memory client recovery; bounded POST deadline |
 | A12 | Username uniqueness | T01 | TESTED | Database uniqueness, concurrent bootstrap, explicit conflict and length checks | Hosted unique index confirmed read-only; PostgreSQL competing claims, existing edit, generated collision and length cases |
 
@@ -25,15 +25,15 @@ Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCK
 
 | ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| B01 | Ownership and permissions | T01 | NOT STARTED | One new owner, scoped matrix tests, legacy owners never guessed | — |
-| B02 | Member screen | B01 F02 | NOT STARTED | Role/status/balance and usable state handling | — |
-| B03 | Add members | B01 B10 | NOT STARTED | Authorized, eligible, no duplicate member or invite | — |
-| B04 | Leave | B01 F01 F07 | NOT STARTED | No owner/obligated/pending departure, preserve history | — |
-| B05 | Remove member | B01 B04 | NOT STARTED | Unauthorized, stale, owner and nonzero removals rejected | — |
-| B06 | Archive/restore | B01 B04 | NOT STARTED | Read history, enforce mutation policy and guard debts | — |
-| B07 | Transfer ownership | B01 | NOT STARTED | Atomic transfer to eligible active member under locks | — |
-| B09 | Active/archived views | B06 | NOT STARTED | Filter without hiding historical financial reporting | — |
-| B10 | Invitations | B01 | NOT STARTED | Lifecycle/duplicate/concurrent acceptance and cancel tests | — |
+| B01 | Ownership and permissions | T01 | TESTED | One new owner; legacy ownership unresolved | Active-owner FK, matrix and old group RPC denial on PostgreSQL |
+| B02 | Member screen | B01 F02 | TESTED | Show role, state and balance; scope data to active membership | Management API and permissions tested; authenticated screen blocked |
+| B03 | Add members | B01 B10 | TESTED | Eligible invitees only; recipient accepts instead of direct enrollment | PostgreSQL role and duplicate protections |
+| B04 | Leave | B01 F01 F07 | TESTED | Prevent owner/obligated departure; preserve historical membership | Settlement-dependent leave, blocked historical reversals and rejoin tested |
+| B05 | Remove member | B01 B04 | TESTED | Prevent unauthorized, owner or obligated removal | Role checks and financial race tested |
+| B06 | Archive/restore | B01 B04 | TESTED | Preserve reads, block writes and check each obligation | Lock race, ledger history, replay, and receipt INSERT guard tested |
+| B07 | Transfer ownership | B01 | TESTED | Atomic transfer to active member under common lock | Concurrent transfer and one-active-owner invariant tested |
+| B09 | Active/archived views | B06 | IMPLEMENTED | Filter without losing eligible history | Archived history API and UI permission predicates tested; authenticated tabs not exercised |
+| B10 | Invitations | B01 | TESTED | Preserve statuses and scoped inbox/outgoing visibility | Concurrent duplicate and accept/cancel, decline/reinvite and revocation tested |
 
 ## Phase 9
 
