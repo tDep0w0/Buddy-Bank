@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useIsFocused, useNavigation, usePreventRemove } from "@react-navigation/native";
 import { randomUUID } from "expo-crypto";
@@ -20,8 +20,8 @@ import { canManageExpense, historicalParticipantsActive, hydrateExpense, isValid
 import { createLatestRequest } from "@/services/latestRequest";
 import { getGroupHeader, getGroupMembers } from "@/services/group";
 import { ExpenseApiError, getExpense, postExpense, updateExpense } from "@/services/expense";
-import { allocateEvenly, aggregateItemAllocations, createSubmissionGate, formatCents, parseMoneyToCents, validateAllocations } from "@/services/money";
-import type { ExpenseCreateDto, ExpenseReadDto } from "@/types/expenseApi";
+import { allocateWeighted, aggregateItemAllocations, createSubmissionGate, formatCents, parseMoneyToCents, parseWeight, validateAllocations } from "@/services/money";
+import type { AllocationRule, ExpenseCreateDto, ExpenseReadDto } from "@/types/expenseApi";
 
 type GroupMember = { id: string; name: string; avatar?: string };
 
@@ -78,9 +78,15 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   const [occurredOn, setOccurredOn] = useState(hydrated?.occurredOn ?? null);
   const [suggestedDate, setSuggestedDate] = useState<string | null>(null);
   const [payerId, setPayerId] = useState(hydrated?.payer ?? "");
+  const [multiplePayers, setMultiplePayers] = useState((hydrated?.payers.length ?? 0) > 1);
+  const [payments, setPayments] = useState<Record<string, string>>(() => Object.fromEntries((hydrated?.payers ?? []).map((p) => [p.user_id, p.amount])));
   const [categoryId, setCategoryId] = useState(hydrated?.category ?? "general");
   const [categoryModal, setCategoryModal] = useState(false);
-  const [splitMode, setSplitMode] = useState<"equal" | "custom">(initial ? "custom" : "equal");
+  const [splitMode, setSplitMode] = useState<"equal" | "custom" | "percentage" | "shares">(() => {
+    const mode = hydrated?.allocationRule?.mode;
+    return mode && mode !== "quantity" ? mode : initial ? "custom" : "equal";
+  });
+  const [weights, setWeights] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(hydrated?.allocationRule?.weights ?? {}).map(([id, weight]) => [id, hydrated?.allocationRule?.mode === "percentage" ? formatCents(weight) : String(weight)])));
   const [participants, setParticipants] = useState<Participant[]>(hydrated?.participants ?? []);
   const [receiptPath, setReceiptPath] = useState<string | undefined>(hydrated?.receiptPath);
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>(hydrated?.items ?? []);
@@ -170,6 +176,24 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   }, [groupId, userId, scope, loadAttempt, isFocused, expenseId, initial]);
 
   const included = participants.filter((member) => member.included);
+  const preview = useMemo(() => {
+    if (splitMode === "custom" || itemized) return {};
+    try {
+      const selected = participants.filter((p) => p.included);
+      const rule: AllocationRule = { mode: splitMode, weights: Object.fromEntries(selected.map((p) => [p.id, splitMode === "equal" ? 1 : parseWeight(weights[p.id] ?? "", splitMode === "percentage")])) };
+      const sum = Object.values(rule.weights).reduce((a, b) => a + b, 0);
+      if (splitMode === "percentage" && sum !== 10000) return { problem: `Percentage total: ${formatCents(sum)}%. Must equal 100%.` };
+      return { rule, rows: allocateWeighted(parseMoneyToCents(amountText), rule.weights) };
+    } catch (cause) { return { problem: cause instanceof Error ? cause.message : "Invalid allocation." }; }
+  }, [amountText, itemized, participants, splitMode, weights]);
+  const payerPreview = useMemo(() => {
+    if (!multiplePayers) return {};
+    try {
+      const rows = Object.entries(payments).filter(([, amount]) => amount.trim()).map(([user_id, amount]) => ({ user_id, amount_cents: parseMoneyToCents(amount) }));
+      const remaining = parseMoneyToCents(amountText) - rows.reduce((sum, p) => sum + p.amount_cents, 0);
+      return { rows, remaining, valid: rows.length > 0 && remaining === 0 && rows.every((row) => groupMembers.some((m) => m.id === row.user_id)) };
+    } catch { return { valid: false }; }
+  }, [amountText, groupMembers, multiplePayers, payments]);
   const openReview = (items: ReviewItem[], path: string, suggestion?: string | null) => {
     const draftId = randomUUID();
     if (reviewStore.open(draftId, { scope, items, members: people, receiptPath: path })) {
@@ -217,7 +241,7 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
       }
       const totalCents = parseMoneyToCents(amountText);
       if (!desc.trim()) throw new Error("Enter an expense description.");
-      if (!groupMembers.some((member) => member.id === payerId)) throw new Error("Choose a payer from this group.");
+      if (multiplePayers ? !payerPreview.valid : !groupMembers.some((member) => member.id === payerId)) throw new Error("Choose active payers and reconcile contributions to the expense total.");
       if (!itemized && !included.length) throw new Error("Choose at least one participant.");
       if (!itemized && included.some((member) => !groupMembers.some(({ id }) => id === member.id))) {
         throw new Error("Deselect participants who are no longer group members before saving.");
@@ -247,15 +271,18 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
           throw new Error("A receipt participant is no longer a group member. Review their item allocations.");
         }
         items = wireItems;
-      } else if (splitMode === "equal") {
-        splits = allocateEvenly(totalCents, included.map((member) => member.id));
+      } else if (splitMode !== "custom") {
+        if (!preview.rows) throw new Error(preview.problem ?? "Enter a complete allocation.");
+        splits = preview.rows;
       } else {
         splits = included.map((member) => ({ user_id: member.id, amount_cents: parseMoneyToCents(member.amountText) }));
         validateAllocations(totalCents, splits);
       }
-      validateAllocations(totalCents, splits);
+      validateAllocations(totalCents, splits, itemized || splitMode !== "custom");
       const payload: ExpenseCreateDto = {
-        payer_id: payerId,
+        payer_id: multiplePayers ? payerPreview.rows![0].user_id : payerId,
+        ...(multiplePayers ? { payers: payerPreview.rows!.map((row) => ({ user_id: row.user_id, amount: formatCents(row.amount_cents) })) } : {}),
+        allocation_rule: preview.rule,
         group_id: groupId,
         amount: formatCents(totalCents),
         description: desc.trim(),
@@ -291,23 +318,17 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
     }
   });
 
-  const equalMode = splitMode === "equal" && !itemized;
   const displayedParticipants = useMemo(() => {
     if (itemized) {
       const aggregate = aggregateItemAllocations(reviewItems.filter(isValidReviewItem).map((item) => ({ allocations: itemAllocations(item) })));
       return participants.map((member) => ({ ...member, included: aggregate.has(member.id), amountText: aggregate.has(member.id) ? formatCents(aggregate.get(member.id)!) : "" }));
     }
-    const selected = participants.filter((member) => member.included);
-    if (!equalMode || !amountText || !selected.length) return participants;
-    try {
-      const shares = new Map(allocateEvenly(parseMoneyToCents(amountText), selected.map((member) => member.id)).map((row) => [row.user_id, formatCents(row.amount_cents)]));
-      return participants.map((member) => ({ ...member, amountText: shares.get(member.id) ?? "" }));
-    } catch {
-      // Keep incomplete input editable until it parses.
-      return participants;
-    }
-  }, [equalMode, amountText, participants, itemized, reviewItems]);
+    if (splitMode === "custom") return participants;
+    const shares = new Map(preview.rows?.map((row) => [row.user_id, formatCents(row.amount_cents)]));
+    return participants.map((member) => ({ ...member, amountText: shares.get(member.id) ?? "" }));
+  }, [splitMode, participants, itemized, reviewItems, preview.rows]);
   const disabled = submitting || scanning || saved || (!uncertain && (loadingMembers || !!loadError));
+  const invalidSplit = !itemized && splitMode !== "custom" && !preview.rows;
   const editLocked = submitting || scanning || uncertain || saved || loadingMembers || !!loadError;
   return (
     <View style={styles.screen}>
@@ -336,27 +357,38 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
         <DescriptionField value={desc} onChange={(value) => { if (!editLocked) { setDirty(true); setDesc(value); } }} onNotesPress={() => { if (!editLocked) setCategoryModal(true); }} />
         <SelectCategoriesModal visible={categoryModal} categories={DEFAULT_CATEGORIES} selectedId={categoryId} onSelect={(id) => { setDirty(true); setCategoryId(id); setCategoryModal(false); }} onClose={() => setCategoryModal(false)} />
         <View style={{ height: 10 }} />
-        <PaidByCard selectedId={payerId} people={people} onChange={(id) => { if (!editLocked) { setDirty(true); setPayerId(id); } }} />
+        {multiplePayers ? <View>
+          <Text style={styles.hint}>Payer contributions (USD; leave blank if not paying)</Text>
+          {people.map((person) => <View key={person.id} style={styles.modeRow}><Text style={styles.hint}>{person.name}</Text>
+            <TextInput accessibilityLabel={`${person.name} contribution`} style={styles.weightInput} keyboardType="decimal-pad" editable={!editLocked} value={payments[person.id] ?? ""} onChangeText={(value) => { setPayments((old) => ({ ...old, [person.id]: value })); setDirty(true); }} />
+          </View>)}
+          <Text style={styles.hint}>{payerPreview.remaining === undefined ? "Enter valid positive amounts." : `Remaining: $${formatCents(payerPreview.remaining)}`}</Text>
+        </View> : <PaidByCard selectedId={payerId} people={people} onChange={(id) => { if (!editLocked) { setDirty(true); setPayerId(id); } }} />}
+        <TouchableOpacity disabled={editLocked} onPress={() => { setMultiplePayers((value) => !value); setDirty(true); }}><Text style={styles.action}>{multiplePayers ? "Use one payer" : "Multiple payers"}</Text></TouchableOpacity>
         <View style={styles.modeRow}>
-          {(["equal", "custom"] as const).map((mode) => (
+          {(itemized ? ["custom"] as const : ["equal", "custom", "percentage", "shares"] as const).map((mode) => (
             <TouchableOpacity key={mode} disabled={itemized || editLocked} onPress={() => { setDirty(true); setSplitMode(mode); }} style={[styles.modeButton, (itemized ? mode === "custom" : splitMode === mode) && styles.modeActive, itemized && styles.modeLocked]}>
-              <Text style={styles.modeText}>{mode === "equal" ? "Split equally" : itemized ? "Receipt allocation" : "Custom amounts"}</Text>
+              <Text style={styles.modeText}>{itemized ? "Receipt allocation" : { equal: "Equal", custom: "Exact", percentage: "Percent", shares: "Shares" }[mode]}</Text>
             </TouchableOpacity>
           ))}
         </View>
         {participants.length > 0 ? <SplitBreakdown
           participants={displayedParticipants.map((member) => groupMembers.some(({ id }) => id === member.id) ? member : { ...member, name: `${member.name} (left group)` })}
-          editableAmount={!equalMode && !itemized && !editLocked}
+          editableAmount={splitMode === "custom" && !itemized && !editLocked}
           selectionEnabled={!itemized && !editLocked}
           onToggle={(id) => { setDirty(true); setParticipants((current) => current.map((member) => member.id === id ? { ...member, included: !member.included } : member)); }}
           onChangeAmount={(id, amountTextValue) => { setDirty(true); setParticipants((current) => current.map((member) => member.id === id ? { ...member, amountText: amountTextValue } : member)); }}
         /> : null}
-        {equalMode && included.length ? <Text style={styles.hint}>The remaining cents are assigned in stable member-ID order.</Text> : null}
+        {!itemized && (splitMode === "percentage" || splitMode === "shares") ? included.map((person) => <View key={person.id} style={styles.modeRow}>
+          <Text style={styles.hint}>{person.name} {splitMode === "percentage" ? "%" : "shares"}</Text>
+          <TextInput accessibilityLabel={`${person.name} ${splitMode}`} style={styles.weightInput} keyboardType="decimal-pad" editable={!editLocked} value={weights[person.id] ?? ""} onChangeText={(value) => { setWeights((old) => ({ ...old, [person.id]: value })); setDirty(true); }} />
+        </View>) : null}
+        {!itemized && splitMode !== "custom" ? <Text style={styles.hint}>{preview.problem ?? (splitMode === "percentage" ? "Percentage total: 100%." : "Remaining cents follow the largest remainder, then member-ID order.")}</Text> : null}
         {itemized ? <Text style={styles.hint}>Receipt items define the total and allocations. Edit the items to change these values.</Text> : null}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <View style={{ height: 32 }} />
       </ScrollView>
-      <AddExpensesButton onPress={() => void submit()} disabled={disabled} label={submitting ? "Saving..." : uncertain ? "Retry Same Submission" : initial ? "Save Changes" : "Add Expense"} />
+      <AddExpensesButton onPress={() => void submit()} disabled={disabled || (!uncertain && (invalidSplit || (multiplePayers && !payerPreview.valid)))} label={submitting ? "Saving..." : uncertain ? "Retry Same Submission" : initial ? "Save Changes" : "Add Expense"} />
     </View>
   );
 }
@@ -365,6 +397,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   content: { paddingHorizontal: 16, paddingBottom: 36 },
   modeRow: { flexDirection: "row", gap: 10, marginVertical: 18 },
+  weightInput: { color: "white", backgroundColor: Colors.surface, minWidth: 78, padding: 8 },
   modeButton: { flex: 1, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, alignItems: "center" },
   modeActive: { borderColor: Colors.primary, backgroundColor: "rgba(16,185,129,0.12)" },
   modeLocked: { opacity: 0.75 },

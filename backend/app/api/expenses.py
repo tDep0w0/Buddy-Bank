@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response, status
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -9,9 +12,11 @@ from app.api.expense_guards import (
     require_group_open,
     require_read_context,
     require_write_context,
+    is_group_member,
     validate_participants,
 )
 from app.db.deps import get_db
+from app.db.models import ExpenseCategory
 from app.schemas.expense import ExpenseCreate, ExpenseRead
 from app.services.accounting import ExpenseValidationError
 from app.services.debt import DebtBalanceInvariantError
@@ -22,6 +27,7 @@ from app.services.expense import (
     add_expense,
     delete_expense,
     get_expense,
+    list_expenses,
     update_expense,
 )
 
@@ -90,6 +96,29 @@ async def create_expense(
         raise _monetary_error(exc) from exc
 
 
+@router.get("/search")
+async def search_expenses(
+    group_id: uuid.UUID,
+    q: str = Query("", max_length=160),
+    category: ExpenseCategory | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    payer: uuid.UUID | None = None,
+    participant: uuid.UUID | None = None,
+    sort: Literal["newest", "oldest", "highest", "lowest"] = "newest",
+    limit: int = Query(40, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100000),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await is_group_member(db, current_user.id, group_id):
+        raise HTTPException(status_code=404, detail="Group not found")
+    if start and end and start > end:
+        raise HTTPException(status_code=422, detail="The start date must not follow the end date.")
+    return await list_expenses(db, current_user.id, group_id, q.strip(), category, start, end,
+                               payer, participant, sort, limit, offset)
+
+
 @router.get("/{expense_id}", response_model=ExpenseRead)
 async def read_expense(
     current_user: AuthenticatedUser = Depends(get_current_user),
@@ -133,7 +162,7 @@ async def update_expense_route(
         # uploaded by a different user. A replacement must belong to the actor.
         if expense_data.receipt_image_url != context.receipt_image_url:
             await _validate_attachment(expense_data.receipt_image_url, context.group_id, current_user.id)
-        updated = await update_expense(expense_id, expense_data, db)
+        updated = await update_expense(expense_id, expense_data, db, has_revision=if_match is not None)
     except ExpenseValidationError as exc:
         raise _invalid_request(exc) from exc
     except DebtBalanceInvariantError as exc:
@@ -151,12 +180,23 @@ async def delete_expense_route(
     current_user: AuthenticatedUser = Depends(get_current_user),
     expense_id: uuid.UUID = ...,
     db: AsyncSession = Depends(get_db, scope="function"),
+    if_match: str | None = Header(None),
 ):
     context, _ = await require_write_context(db, current_user.id, expense_id)
     require_expense_owner(context, current_user.id)
 
     try:
-        deleted = await delete_expense(expense_id, db)
+        if if_match is not None:
+            existing = await get_expense(expense_id, db)
+            if existing is None:
+                raise _not_found()
+            if if_match != f'"{existing.revision}"':
+                raise HTTPException(status_code=412, detail="This expense changed. Reload before deleting it.")
+            deleted = await delete_expense(expense_id, db, has_revision=True)
+        else:
+            deleted = await delete_expense(expense_id, db)
+    except ExpenseValidationError as exc:
+        raise _debt_conflict(exc) from exc
     except DebtBalanceInvariantError as exc:
         raise _debt_conflict(exc) from exc
     except MonetaryValueError as exc:

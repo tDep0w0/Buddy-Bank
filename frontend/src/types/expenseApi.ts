@@ -1,8 +1,10 @@
 export type ExpenseSplitCreateDto = { user_id: string; amount: string };
+export type AllocationRule = { mode: "equal" | "percentage" | "shares" | "quantity"; weights: Record<string, number> };
 export type ReceiptItemCreateDto = {
   name: string;
   price: string;
   splits: ExpenseSplitCreateDto[];
+  allocation_rule?: AllocationRule | null;
 };
 export type ExpenseCreateDto = {
   payer_id: string;
@@ -15,6 +17,9 @@ export type ExpenseCreateDto = {
   category: "general" | "fd" | "transport" | "shopping" | "entertainment";
   items?: ReceiptItemCreateDto[] | null;
   splits: ExpenseSplitCreateDto[];
+  payers?: ExpenseSplitCreateDto[] | null;
+  allocation_rule?: AllocationRule | null;
+  merchant?: string | null;
 };
 
 export type ExpenseSplitReadDto = {
@@ -32,6 +37,7 @@ export type ReceiptItemReadDto = {
   price: string;
   created_at: string;
   splits: ExpenseSplitReadDto[];
+  allocation_rule?: AllocationRule | null;
 };
 export type ExpenseReadDto = {
   id: string;
@@ -47,4 +53,7 @@ export type ExpenseReadDto = {
   splits: ExpenseSplitReadDto[];
   items: ReceiptItemReadDto[];
   revision?: string | null;
+  payers?: ExpenseSplitCreateDto[] | null;
+  allocation_rule?: AllocationRule | null;
+  merchant?: string | null;
 };

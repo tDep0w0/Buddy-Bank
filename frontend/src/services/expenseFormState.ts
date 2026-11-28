@@ -25,8 +25,8 @@ export function canManageExpense(creator: string | null | undefined, actor: stri
   return Boolean(creator && actor && creator === actor);
 }
 
-export function historicalParticipantsActive(expense: Pick<ExpenseReadDto, "payer_id" | "splits" | "items">, active: ReadonlySet<string>) {
-  return active.has(expense.payer_id) && expense.splits.every((split) => active.has(split.user_id)) &&
+export function historicalParticipantsActive(expense: Pick<ExpenseReadDto, "payer_id" | "payers" | "splits" | "items">, active: ReadonlySet<string>) {
+  return active.has(expense.payer_id) && (!expense.payers || expense.payers.every((p) => active.has(p.user_id))) && expense.splits.every((split) => active.has(split.user_id)) &&
     expense.items.every((item) => item.splits.every((split) => active.has(split.user_id)));
 }
 
@@ -36,6 +36,8 @@ export function hydrateExpense(expense: ExpenseReadDto) {
     description: expense.description,
     occurredOn: expense.occurred_on ?? null,
     payer: expense.payer_id,
+    payers: expense.payers ?? [{ user_id: expense.payer_id, amount: expense.amount }],
+    allocationRule: expense.allocation_rule,
     category: expense.category === "fd" ? "food" : expense.category,
     receiptPath: expense.receipt_image_url ?? undefined,
     participants: expense.splits.map((split) => ({

@@ -68,6 +68,9 @@ export type Database = {
       // intentionally omitted from Insert/Update so clients cannot set it.
       expense: {
         Row: {
+          allocation_rule: Json | null
+          merchant: string | null
+          receipt_summary: Json | null
           amount: number
           category: Database["public"]["Enums"]["expense_category"]
           created_at: string
@@ -80,6 +83,9 @@ export type Database = {
           receipt_image_url: string | null
         }
         Insert: {
+          allocation_rule?: Json | null
+          merchant?: string | null
+          receipt_summary?: Json | null
           amount: number
           category?: Database["public"]["Enums"]["expense_category"]
           created_at?: string
@@ -90,6 +96,9 @@ export type Database = {
           receipt_image_url?: string | null
         }
         Update: {
+          allocation_rule?: Json | null
+          merchant?: string | null
+          receipt_summary?: Json | null
           amount?: number
           category?: Database["public"]["Enums"]["expense_category"]
           created_at?: string
@@ -114,6 +123,15 @@ export type Database = {
             referencedRelation: "user"
             referencedColumns: ["id"]
           },
+        ]
+      }
+      expense_payer: {
+        Row: { expense_id: string; user_id: string; amount: number }
+        Insert: { expense_id: string; user_id: string; amount: number }
+        Update: { expense_id?: string; user_id?: string; amount?: number }
+        Relationships: [
+          { foreignKeyName: "expense_payer_expense_id_fkey"; columns: ["expense_id"]; isOneToOne: false; referencedRelation: "expense"; referencedColumns: ["id"] },
+          { foreignKeyName: "expense_payer_user_id_fkey"; columns: ["user_id"]; isOneToOne: false; referencedRelation: "user"; referencedColumns: ["id"] },
         ]
       }
       expense_split: {
@@ -255,6 +273,8 @@ export type Database = {
       }
       receipt_item: {
         Row: {
+          allocation_rule: Json | null
+          line_detail: Json | null
           created_at: string
           expense_id: string
           id: string
@@ -262,6 +282,8 @@ export type Database = {
           price: number
         }
         Insert: {
+          allocation_rule?: Json | null
+          line_detail?: Json | null
           created_at?: string
           expense_id?: string
           id?: string
@@ -269,6 +291,8 @@ export type Database = {
           price: number
         }
         Update: {
+          allocation_rule?: Json | null
+          line_detail?: Json | null
           created_at?: string
           expense_id?: string
           id?: string

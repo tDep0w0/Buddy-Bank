@@ -210,6 +210,7 @@ def validate_participants(
 
     allowed = set(member_ids)
     participants = [expense.payer_id]
+    participants.extend(payer.user_id for payer in expense.payers or [])
     participants.extend(split.user_id for split in expense.splits)
     for item in expense.items or []:
         participants.extend(split.user_id for split in item.splits)

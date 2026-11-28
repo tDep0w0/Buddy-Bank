@@ -56,7 +56,7 @@ function ExpenseDetail({ id, actorId }: { id: string; actorId: string }) {
     { text: "Delete", style: "destructive", onPress: () => { void (async () => {
       if (!expense || deleting) return;
       setDeleting(true);
-      try { await deleteExpense(expense.id, actorId); if (reviewStore.getActor() === actorId) router.back(); }
+      try { await deleteExpense(expense.id, actorId, expense.revision); if (reviewStore.getActor() === actorId) router.back(); }
       catch (cause) { Alert.alert("Unable to delete expense", cause instanceof Error ? cause.message : "Try again later."); }
       finally { setDeleting(false); }
     })(); } },
@@ -77,7 +77,7 @@ function ExpenseDetail({ id, actorId }: { id: string; actorId: string }) {
     id: split.user_id,
     name: names[split.user_id] ?? "Group member",
     amountCents: parseStoredMoneyToCents(split.amount),
-    isPayer: split.user_id === expense.payer_id,
+    isPayer: expense.payers?.some((payer) => payer.user_id === split.user_id) ?? split.user_id === expense.payer_id,
   }));
   const categoryNames: Record<string, string> = { general: "General", fd: "Food & Drink", transport: "Transport", shopping: "Shopping", entertainment: "Entertainment" };
   const canChange = !readOnly && canManageExpense(expense.created_by, actorId);
@@ -85,7 +85,8 @@ function ExpenseDetail({ id, actorId }: { id: string; actorId: string }) {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <ExpenseHero title={expense.description} payer={names[expense.payer_id] ?? "Group member"} dateStr={expenseDateLabel(expense)} amountCents={parseStoredMoneyToCents(expense.amount)} category={categoryNames[expense.category] ?? expense.category} />
+        <ExpenseHero title={expense.description} payer={(expense.payers?.length ?? 0) > 1 ? `${expense.payers!.length} payers` : names[expense.payer_id] ?? "Group member"} dateStr={expenseDateLabel(expense)} amountCents={parseStoredMoneyToCents(expense.amount)} category={categoryNames[expense.category] ?? expense.category} />
+        {(expense.payers?.length ?? 0) > 1 && expense.payers!.map((payer) => <Text key={payer.user_id} style={styles.legacy}>{names[payer.user_id] ?? "Group member"} paid ${payer.amount}</Text>)}
         {canChange ? <>
           <TouchableOpacity disabled={deleting} style={styles.delete} onPress={() => router.push({ pathname: "/otherTab/addExpense", params: { expenseId: expense.id } })}><Text style={styles.retry}>Edit expense</Text></TouchableOpacity>
           <TouchableOpacity disabled={deleting} style={styles.delete} onPress={remove}><Text style={styles.deleteText}>{deleting ? "Deleting…" : "Delete expense"}</Text></TouchableOpacity>

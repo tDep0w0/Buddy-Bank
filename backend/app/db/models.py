@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     Double,
     Enum,
+    ForeignKey,
     ForeignKeyConstraint,
     Index,
     Numeric,
@@ -504,6 +505,9 @@ class Settlement(Base):
 class Expense(Base):
     __tablename__ = "expense"
     occurred_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    allocation_rule: Mapped[Optional[dict]] = mapped_column(JSONB)
+    receipt_summary: Mapped[Optional[dict]] = mapped_column(JSONB)
+    merchant: Mapped[Optional[str]] = mapped_column(Text)
     __table_args__ = (
         ForeignKeyConstraint(
             ["group_id"],
@@ -602,6 +606,14 @@ class Expense(Base):
     expense_split: Mapped[list["ExpenseSplit"]] = relationship(
         "ExpenseSplit", back_populates="expense"
     )
+    payer_rows: Mapped[list["ExpensePayer"]] = relationship()
+
+
+class ExpensePayer(Base):
+    __tablename__ = "expense_payer"
+    expense_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("expense.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("user.id", ondelete="RESTRICT"), primary_key=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
 
 t_friend = Table(
@@ -733,6 +745,8 @@ class UserGroup(Base):
 
 class ReceiptItem(Base):
     __tablename__ = "receipt_item"
+    allocation_rule: Mapped[Optional[dict]] = mapped_column(JSONB)
+    line_detail: Mapped[Optional[dict]] = mapped_column(JSONB)
     __table_args__ = (
         ForeignKeyConstraint(
             ["expense_id"],

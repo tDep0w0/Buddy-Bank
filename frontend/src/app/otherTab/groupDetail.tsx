@@ -1,11 +1,11 @@
-import React, { useCallback, useLayoutEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
+  TextInput, ScrollView,
 } from "react-native";
 import { Colors } from "@/constants/colors";
 import { router, useLocalSearchParams } from "expo-router";
@@ -21,7 +21,9 @@ import ExpensesContent, {
 import AddExpensesButton from "@/components/appTab/AddExpenses";
 import { getGroupInfo, getGroupMembers } from "@/services/group";
 import { getBalances } from "@/services/balance";
-import { deleteExpense } from "@/services/expense";
+import { searchExpenses, type ExpenseFilters } from "@/services/expense";
+import { DEFAULT_CATEGORIES } from "@/constants/categories";
+import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 import { useReviewActor } from "@/services/reviewStore";
 import { createLatestRequest } from "@/services/latestRequest";
 import OccurrenceDatePicker from "@/components/appTab/addExpense/OccurrenceDatePicker";
@@ -51,11 +53,45 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   const [userExpenseCents, setUserExpenseCents] = useState(0);
   const [totalExpenseCents, setTotalExpenseCents] = useState(0);
   const [expenses, setExpenses] = useState<GroupExpense[]>([]);
-  const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set());
+  const [members, setMembers] = useState<{id: string; name: string}[]>([]);
   const [balances, setBalances] = useState<GroupBalance[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [date, setDate] = useState<string | null>(null);
+  const [filters, setFilters] = useState<ExpenseFilters>({});
+  const [filterPanel, setFilterPanel] = useState(false);
+  const [searching, setSearching] = useState(true);
+  const [searchError, setSearchError] = useState("");
+  const [pages, setPages] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const filtered = Object.values(filters).some(Boolean);
+  const setFilter = <K extends keyof ExpenseFilters>(key: K, value: ExpenseFilters[K]) => {
+    setPages(1);
+    setFilters((old) => ({ ...old, [key]: value }));
+  };
+  const authorized = !!group && !loading && !error;
+  useEffect(() => {
+    if (!authorized || activeTab !== "expenses") return;
+    const controller = new AbortController();
+    setSearching(true);
+    setSearchError("");
+    const timer = setTimeout(() => void (async () => {
+      try {
+        const results: GroupExpense[] = [];
+        let offset: number | null = 0;
+        for (let page = 0; page < pages && offset !== null; page++) {
+          const result = await searchExpenses(groupId, actorId, filters, offset, controller.signal);
+          if (controller.signal.aborted) return;
+          results.push(...result.items);
+          offset = result.next_offset;
+        }
+        setExpenses([...new Map(results.map((expense) => [expense.id, expense])).values()]);
+        setHasMore(offset !== null);
+      } catch (cause) {
+        if (!controller.signal.aborted) setSearchError(cause instanceof Error ? cause.message : "Unable to load expenses.");
+      } finally { if (!controller.signal.aborted) setSearching(false); }
+    })(), 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [activeTab, actorId, authorized, filters, groupId, pages]);
   const archived = !!group?.archived_at;
 
   useLayoutEffect(() => {
@@ -74,14 +110,13 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
       const [info, balanceRows, members] = await Promise.all([
         getGroupInfo(groupId, actorId),
         getBalances(groupId, actorId),
-        getGroupMembers(groupId),
+        getGroupMembers(groupId, true),
       ]);
       if (!current()) return;
       setGroup(info.group);
-      setActiveIds(new Set(members.map((member) => member.id)));
+      setMembers(members);
       setUserExpenseCents(info.userExpenseCents);
       setTotalExpenseCents(info.totalExpenseCents);
-      setExpenses((info.expenses ?? []) as GroupExpense[]);
       setBalances(balanceRows as GroupBalance[]);
     } catch (e: any) {
       if (current()) { setGroup(null); setError(e?.message ?? "Unable to load group."); }
@@ -89,18 +124,6 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
       if (current()) setLoading(false);
     }
   }, [groupId, actorId, latest]);
-
-  const handleDeleteExpense = useCallback(
-    async (expenseId: string) => {
-      try {
-        await deleteExpense(expenseId, actorId);
-        await fetchData();
-      } catch (e: any) {
-        Alert.alert("Could not delete expense", e?.message ?? "Please try again.");
-      }
-    },
-    [fetchData, actorId],
-  );
 
   useFocusEffect(
     useCallback(() => {
@@ -174,21 +197,26 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
             <HeaderExpenses
               expense={{ myCents: userExpenseCents, totalCents: totalExpenseCents }}
             />
-            <OccurrenceDatePicker label="Filter by purchase date" value={date} onChange={setDate} />
-            <ExpensesContent
-              expenses={date ? expenses.filter((expense) => expense.occurred_on === date) : expenses}
-              emptyMessage={date ? "No expenses on this purchase date." : undefined}
-              actorId={archived ? null : actorId}
-              isEditable={(expense) => activeIds.has(expense.payer_id) && expense.expense_split.every((split) => activeIds.has(split.user_id))}
-              onEditExpense={(expenseId) => router.push({ pathname: "/otherTab/addExpense", params: { expenseId } })}
-              onPressExpense={(expenseId) => {
-                router.push({
-                  pathname: "/otherTab/expense-detail",
-                  params: { id: expenseId },
-                });
-              }}
-              onDeleteExpense={handleDeleteExpense}
-            />
+            <TextInput accessibilityLabel="Search expenses" style={styles.search} placeholder="Search description or merchant" placeholderTextColor={Colors.textGray} maxLength={160} value={filters.q ?? ""} onChangeText={(q) => setFilter("q", q)} />
+            <View style={styles.controls}>
+              <TouchableOpacity onPress={() => setFilterPanel(!filterPanel)}><Text style={styles.retryText}>{filterPanel ? "Hide filters" : filtered ? "Filters active" : "Filters & sort"}</Text></TouchableOpacity>
+              {filtered ? <TouchableOpacity onPress={() => { setFilters({}); setPages(1); }}><Text style={styles.retryText}>Clear all</Text></TouchableOpacity> : null}
+            </View>
+            {filterPanel ? <ScrollView style={styles.filters} keyboardShouldPersistTaps="handled">
+              <OccurrenceDatePicker label="From (inclusive)" value={filters.start ?? null} onChange={(date) => setFilter("start", date ?? undefined)} />
+              <OccurrenceDatePicker label="Through (inclusive)" value={filters.end ?? null} onChange={(date) => setFilter("end", date ?? undefined)} />
+              <Text style={styles.tabText}>Unknown purchase dates use the UTC recorded date.</Text>
+              <FilterChoices label="Category" value={filters.category} choices={DEFAULT_CATEGORIES.map((c) => [c.id === "food" ? "fd" : c.id, c.name])} select={(v) => setFilter("category", v)} />
+              <FilterChoices label="Payer" value={filters.payer} choices={members.map((m) => [m.id, m.name])} select={(v) => setFilter("payer", v)} />
+              <FilterChoices label="Participant" value={filters.participant} choices={members.map((m) => [m.id, m.name])} select={(v) => setFilter("participant", v)} />
+              <FilterChoices label="Order" value={filters.sort ?? "newest"} choices={[["newest", "Newest"], ["oldest", "Oldest"], ["highest", "Highest"], ["lowest", "Lowest"]]} select={(v) => setFilter("sort", v as ExpenseFilters["sort"])} />
+            </ScrollView> : null}
+            {searching ? <ActivityIndicator color={Colors.primary} /> : searchError ? <TouchableOpacity onPress={() => setFilters({ ...filters })}><Text style={styles.errorText}>{searchError} · Retry</Text></TouchableOpacity> : <>
+              {filtered && expenses.length ? <Text style={styles.tabText}>Loaded matches (original spending): ${formatCents(expenses.reduce((sum, expense) => sum + parseStoredMoneyToCents(expense.amount), 0))}</Text> : null}
+              <ExpensesContent expenses={expenses} emptyMessage={filtered ? "No expenses match these filters." : undefined} actorId={archived ? null : actorId}
+                onPressExpense={(id) => router.push({ pathname: "/otherTab/expense-detail", params: { id } })} />
+              {hasMore ? <TouchableOpacity onPress={() => setPages(pages + 1)}><Text style={styles.retryText}>Load more</Text></TouchableOpacity> : null}
+            </>}
             {!archived ? <AddExpensesButton
               onPress={() =>
                 router.push({
@@ -209,7 +237,18 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   );
 }
 
+function FilterChoices({ label, value, choices, select }: { label: string; value?: string; choices: string[][]; select: (value?: string) => void }) {
+  return <View><Text style={styles.tabText}>{label}</Text><ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.controls}>
+    {[["", "Any"], ...choices].map(([id, name]) => <TouchableOpacity key={id} accessibilityState={{ selected: (value ?? "") === id }} onPress={() => select(id || undefined)}>
+      <Text style={(value ?? "") === id ? styles.retryText : styles.tabText}>{name}</Text>
+    </TouchableOpacity>)}
+  </ScrollView></View>;
+}
+
 const styles = StyleSheet.create({
+  search: { color: "white", backgroundColor: Colors.surface, padding: 12, borderRadius: 8 },
+  controls: { flexDirection: "row", gap: 15, paddingVertical: 9 },
+  filters: { flexGrow: 0, maxHeight: 230 },
   container: {
     flex: 1,
     paddingHorizontal: 16,

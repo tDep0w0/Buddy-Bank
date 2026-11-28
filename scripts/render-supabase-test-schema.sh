@@ -14,6 +14,7 @@ for migration in \
   009_expense_create_requests.sql \
   010_expense_occurrence_date.sql \
   011_group_lifecycle.sql \
+  012_expense_payers_and_rules.sql \
   create_avatars_bucket.sql; do
   printf '\n-- File: %s\n' "$migration"
   cat "$root/supabase/sql/$migration"

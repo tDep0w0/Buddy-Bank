@@ -1,5 +1,17 @@
 import { API_URL, getAuthHeaders } from "./api";
 import type { ExpenseCreateDto, ExpenseReadDto } from "@/types/expenseApi";
+import type { GroupExpense } from "@/components/appTab/ExpensesContent";
+
+export type ExpenseFilters = {
+  q?: string; category?: string; start?: string; end?: string; payer?: string; participant?: string;
+  sort?: "newest" | "oldest" | "highest" | "lowest";
+};
+
+export function searchExpenses(groupId: string, actorId: string, filters: ExpenseFilters, offset = 0, signal?: AbortSignal) {
+  const params = new URLSearchParams({ group_id: groupId, offset: String(offset) });
+  for (const [key, value] of Object.entries(filters)) if (value?.trim()) params.set(key, value.trim());
+  return request<{ items: GroupExpense[]; next_offset: number | null }>(`/expenses/search?${params}`, { signal }, actorId);
+}
 
 export class ExpenseApiError extends Error {
   constructor(
@@ -62,6 +74,6 @@ export function updateExpense(expenseId: string, expense: ExpenseCreateDto, revi
   }, actorId);
 }
 
-export function deleteExpense(expenseId: string, actorId?: string): Promise<void> {
-  return request<void>(`/expenses/${encodeURIComponent(expenseId)}`, { method: "DELETE" }, actorId);
+export function deleteExpense(expenseId: string, actorId?: string, revision?: string | null): Promise<void> {
+  return request<void>(`/expenses/${encodeURIComponent(expenseId)}`, { method: "DELETE", headers: revision ? { "If-Match": `"${revision}"` } : undefined }, actorId);
 }

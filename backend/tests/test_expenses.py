@@ -430,6 +430,7 @@ def test_create_expense_rejects_foreign_item_split(
 def test_validate_participants_directly_rejects_foreign_item_split():
     payload = SimpleNamespace(
         payer_id=USER_ID,
+        payers=None,
         splits=[SimpleNamespace(user_id=USER_ID, amount=10.0)],
         items=[
             SimpleNamespace(

@@ -19,8 +19,12 @@ def payload_hash(expense: ExpenseCreate) -> bytes:
     # sends the original payload rather than reconstructing it from UI state.
     # Preserve the pre-010 digest for historical requests with no date.
     payload = expense.model_dump(mode="json")
-    if expense.occurred_on is None:
-        del payload["occurred_on"]
+    for key in ("occurred_on", "payers", "allocation_rule", "merchant"):
+        if payload[key] is None:
+            del payload[key]
+    for item in payload.get("items") or []:
+        if item["allocation_rule"] is None:
+            del item["allocation_rule"]
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).digest()
 

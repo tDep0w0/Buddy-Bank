@@ -11,11 +11,11 @@ export type GroupExpense = {
   occurred_on: string | null;
   created_by: string | null;
   description: string;
-  amount: number;
+  amount: string;
   category: string;
   payer: { id: string; username: string } | null;
   payer_id: string;
-  expense_split: { user_id: string }[];
+  payer_ids: string[];
 };
 
 type Props = {
@@ -65,7 +65,7 @@ export default function ExpensesContent({ expenses, actorId, onPressExpense, onE
       showsVerticalScrollIndicator={false}
     >
       {groups.map((group) => (
-        <View style={styles.ele} key={group.label}>
+        <View style={styles.ele} key={group.items[0].id}>
           <Text style={styles.date}>{group.label}</Text>
 
           <View style={styles.separatorLine} />
@@ -77,7 +77,7 @@ export default function ExpensesContent({ expenses, actorId, onPressExpense, onE
                   name: expense.description || "(no description)",
                   amount: formatCents(parseStoredMoneyToCents(String(expense.amount))),
                   time: expense.occurred_on ? "Purchase date" : "Recorded date · purchase date unknown",
-                  payer: expense.payer?.username ?? "Unknown",
+                  payer: expense.payer_ids.length > 1 ? `${expense.payer_ids.length} payers` : expense.payer?.username ?? "Unknown",
                 }}
                 onPress={() => onPressExpense(expense.id)}
                 onEdit={canManageExpense(expense.created_by, actorId) && isEditable?.(expense) && onEditExpense ? () => onEditExpense(expense.id) : undefined}
