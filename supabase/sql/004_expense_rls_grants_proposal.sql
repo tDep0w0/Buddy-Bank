@@ -1,34 +1,32 @@
 -- PREPARED PROPOSAL ONLY — DO NOT RUN AGAINST PRODUCTION SUPABASE.
 --
--- Purpose: close the direct-PostgREST gap documented in
--- docs/expense-api-contract.md. The FastAPI expense routes validate bearer
--- identity, group membership, creator ownership and financial participants.
--- Those checks do not apply when a client queries Supabase tables directly.
+-- Revised against the live audited state (2026-11-27). Live RLS is enabled on
+-- all nine public app tables, but the policies are PERMISSIVE for role `public`
+-- and grant full CRUD to anon/authenticated. Table grants are also broad.
+-- This revision removes the live permissive policies on the six financial
+-- tables before installing scoped authenticated SELECT policies.
 --
--- This script has NOT been applied remotely. Run it only after:
---   1. capturing the current grants (`\dp public.*`) and policies
---      (`select * from pg_policies where schemaname = 'public'`);
---   2. confirming the backend uses a service-role key (or another privileged
---      database role) and that this key is never exposed to clients;
---   3. deciding whether existing direct reads should be replaced by FastAPI;
---   4. technical-lead approval. If the backend uses an anon key, revoking
---      writes below will intentionally break its mutations until it switches
---      to a privileged role.
+-- Preconditions:
+--   1. Capture current `\dp public.*` and `pg_policies` snapshots.
+--   2. Confirm the backend uses a service-role/privileged key and that it is
+--      never exposed to clients. If it uses an anon key, direct writes will
+--      intentionally break until it switches roles.
+--   3. Apply/verify 001, 002, 003 first.
+--   4. Decide paid-debt policy and zero-split policy before 002 goes live.
+--   5. Technical-lead approval. Nothing here has been applied remotely.
 --
 -- Design: authenticated clients get SELECT only, restricted to groups they
--- belong to. All INSERT/UPDATE/DELETE on financial tables is removed from
--- anon/authenticated, creating expenses, balances, allocations and audit
--- ownership must go through the backend. service_role keeps its normal
--- privileges and bypasses RLS; backend authorization remains mandatory.
--- anon gets no access to these tables.
+-- belong to (and their own debt rows). anon gets no table privileges. No direct
+-- INSERT/UPDATE/DELETE/TRUNCATE is left for anon/authenticated on financial
+-- tables; expense creation and settlement must go through FastAPI or the
+-- hardened 005 RPCs. service_role keeps writes. Direct group deletion is
+-- blocked by a trigger until a safe archival workflow exists.
 
 -- ---------------------------------------------------------------------------
--- Helper functions
+-- Helper functions. SECURITY DEFINER avoids recursive RLS when policies ask
+-- "is this caller in group X?". Identity always comes from auth.uid().
 -- ---------------------------------------------------------------------------
 
--- Security-definer helpers avoid recursive RLS when policies on expense,
--- user_group, split, item and debt need to ask "is this caller in group X?".
--- They take no user argument: identity always comes from auth.uid().
 create or replace function public.expense_contract_group_ids()
 returns setof uuid
 language sql
@@ -57,15 +55,58 @@ as $$
   )
 $$;
 
-revoke all on function public.expense_contract_group_ids() from public;
-revoke all on function public.expense_contract_can_read_expense(uuid) from public;
-grant execute on function public.expense_contract_group_ids() to authenticated, service_role;
-grant execute on function public.expense_contract_can_read_expense(uuid) to authenticated, service_role;
+revoke all on function public.expense_contract_group_ids() from public, anon;
+revoke all on function public.expense_contract_can_read_expense(uuid) from public, anon;
+grant execute on function public.expense_contract_group_ids()
+  to authenticated, service_role;
+grant execute on function public.expense_contract_can_read_expense(uuid)
+  to authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
--- Enable RLS on every table touched directly by the current frontend or by
--- the FastAPI expense path. Do not FORCE RLS: service_role must be able to
--- perform backend mutations with the shared lock protocol.
+-- Drop the exact permissive policies observed in the live catalog. These are
+-- not recreated. If an operator added another policy, the guard below fails.
+-- ---------------------------------------------------------------------------
+
+drop policy if exists "Enable delete for all users" on public."group";
+drop policy if exists "Enable insert for all users" on public."group";
+drop policy if exists "Enable read access for all users" on public."group";
+drop policy if exists "Enable update for all users" on public."group";
+
+drop policy if exists "Enable read access for all users" on public.expense;
+
+drop policy if exists "Enable read access for all users" on public.expense_split;
+
+drop policy if exists "All" on public.receipt_item;
+drop policy if exists "Delete All" on public.receipt_item;
+drop policy if exists "Enable insert for all users" on public.receipt_item;
+drop policy if exists "Enable read access for all users" on public.receipt_item;
+drop policy if exists "Enable update for all users" on public.receipt_item;
+
+drop policy if exists "All user update" on public.user_group;
+drop policy if exists "Enable delete for all users" on public.user_group;
+drop policy if exists "Enable insert for all users" on public.user_group;
+drop policy if exists "Enable read access for all users" on public.user_group;
+drop policy if exists "Enable update for all users" on public.user_group;
+
+drop policy if exists "Enable read access for all users" on public.debt;
+
+do $$
+declare
+  v_bad bigint;
+begin
+  select count(*) into v_bad
+    from pg_policies
+   where schemaname = 'public'
+     and tablename in ('group','expense','expense_split','receipt_item','user_group','debt')
+     and policyname not like 'expense_contract_%';
+  if v_bad > 0 then
+    raise exception '004 preflight: % unexpected non-contract policies remain', v_bad;
+  end if;
+end
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Scoped SELECT policies (authenticated only).
 -- ---------------------------------------------------------------------------
 
 alter table public."group" enable row level security;
@@ -74,11 +115,6 @@ alter table public.expense_split enable row level security;
 alter table public.receipt_item enable row level security;
 alter table public.user_group enable row level security;
 alter table public.debt enable row level security;
-
--- ---------------------------------------------------------------------------
--- Idempotent SELECT policies (authenticated only). DROP first so a rerun does
--- not duplicate an older policy with different semantics.
--- ---------------------------------------------------------------------------
 
 drop policy if exists expense_contract_group_select on public."group";
 create policy expense_contract_group_select
@@ -123,10 +159,10 @@ create policy expense_contract_debt_select
   );
 
 -- ---------------------------------------------------------------------------
--- Privileges. Supabase's default schema grants often include broad table
--- privileges for anon/authenticated; remove them explicitly. RPCs such as
--- create_group/accept_friend_request are SECURITY DEFINER and do not need
--- direct client write grants on these tables.
+-- Privileges. Revoke PUBLIC explicitly: Supabase/RDS-style defaults can leave
+-- privileges there even when \dp appears to focus on named roles. Revoke from
+-- anon/authenticated removes the live broad CRUD grants. Effective-privilege
+-- guard below also catches inherited access through role membership.
 -- ---------------------------------------------------------------------------
 
 revoke all on table
@@ -136,7 +172,7 @@ revoke all on table
   public.receipt_item,
   public.user_group,
   public.debt
-from anon, authenticated;
+from public, anon, authenticated;
 
 grant select on table
   public."group",
@@ -156,8 +192,68 @@ grant select, insert, update, delete on table
   public.debt
 to service_role;
 
+do $$
+declare
+  v_table text;
+  v_priv text;
+begin
+  if has_table_privilege('anon', 'public.expense', 'SELECT')
+     or has_table_privilege('anon', 'public."group"', 'SELECT') then
+    raise exception '004 preflight: anon still has table SELECT';
+  end if;
+
+  for v_table in
+    select unnest(array[
+      'public."group"', 'public.expense', 'public.expense_split',
+      'public.receipt_item', 'public.user_group', 'public.debt'
+    ])
+  loop
+    for v_priv in select unnest(array['INSERT','UPDATE','DELETE','TRUNCATE'])
+    loop
+      if has_table_privilege('anon', v_table, v_priv)
+         or has_table_privilege('authenticated', v_table, v_priv) then
+        raise exception '004 preflight: client role has % on %', v_priv, v_table;
+      end if;
+    end loop;
+  end loop;
+end
+$$;
+
 -- ---------------------------------------------------------------------------
--- Required post-apply verification (run manually, not here):
+-- RPC preservation: 005_harden_rpcs.sql replaces create_group,
+-- accept_friend_request and update_group with SECURITY DEFINER versions and
+-- grants EXECUTE to authenticated/service_role only. This file does not
+-- revoke those RPCs; applying 005 before or after 004 keeps them callable.
+-- Anon must not retain EXECUTE on any of the three (verify below).
+-- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- Direct group deletion stays disabled. A safe archival workflow is not yet
+-- designed; RESTRICT FKs from 003 protect non-empty groups, but this trigger
+-- also blocks deletion of empty groups via PostgREST or service_role.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.expense_contract_block_group_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  raise exception '004: direct group deletion is disabled pending archival workflow';
+end
+$$;
+
+revoke all on function public.expense_contract_block_group_delete() from public, anon, authenticated;
+
+drop trigger if exists expense_contract_block_group_delete on public."group";
+create trigger expense_contract_block_group_delete
+  before delete on public."group"
+  for each row execute function public.expense_contract_block_group_delete();
+
+-- ---------------------------------------------------------------------------
+-- Verification & rollback notes
+-- ---------------------------------------------------------------------------
 --
 --   select schemaname, tablename, policyname, roles, permissive, cmd, qual, with_check
 --   from pg_policies
@@ -172,16 +268,16 @@ to service_role;
 --     and grantee in ('anon','authenticated','service_role')
 --   order by table_name, grantee, privilege_type;
 --
--- Expected: anon has no privileges; authenticated has SELECT plus only the
--- six expense_contract_* SELECT policies; service_role retains writes.
--- Smoke-test with two authenticated users in different groups: each can read
--- only their own group's expense rows and their own debt rows; any direct
--- INSERT/UPDATE/DELETE from an authenticated client fails with insufficient
--- privilege (42501). Confirm a real backend mutation still succeeds.
+--   select p.proname, p.prosecdef, p.proconfig, pg_get_function_identity_arguments(p.oid)
+--   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+--   where n.nspname = 'public'
+--     and p.proname in ('create_group','accept_friend_request','update_group');
 --
--- Rollback: this script changes RLS policies, helper functions and grants.
--- Do NOT "rollback" by blindly granting ALL back to authenticated. Drop the
--- six policies and two functions, disable RLS only if that was the previously
--- captured state, and restore the exact pre-change grant snapshot captured
--- before apply. Because deployed RLS/grants are currently unknown, no safe
--- automatic rollback SQL is included.
+-- Expected: anon has no table privileges or RPC EXECUTE; authenticated has only
+-- SELECT plus the six expense_contract_* policies; service_role retains writes.
+-- Two authenticated users in different groups must not see each other's rows;
+-- direct INSERT/UPDATE/DELETE from an authenticated client fails with 42501;
+-- a real backend mutation still succeeds; DELETE FROM public."group" fails.
+--
+-- Rollback: restore the exact pre-change grant and policy snapshot captured
+-- before apply. Do NOT blindly re-grant ALL to anon/authenticated.
