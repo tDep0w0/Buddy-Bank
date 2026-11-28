@@ -1,4 +1,23 @@
 import { supabase } from "./supabase";
+import { API_URL, getAuthHeaders } from "./api";
+
+type DirectedAmounts = { you_owe: string; owed_to_you: string };
+export type FriendFinancialSummary = DirectedAmounts & {
+  id: string;
+  username: string;
+  realname: string;
+  image_url: string | null;
+  groups: (DirectedAmounts & { id: string; name: string })[];
+};
+
+export async function getFriendFinancialSummary(actorId: string): Promise<FriendFinancialSummary[]> {
+  const headers = await getAuthHeaders(false, actorId);
+  if (!headers.Authorization) throw new Error("Sign in to view friends and balances.");
+  const res = await fetch(`${API_URL}/friends/financial-summary`, { headers });
+  if (res.status === 409) throw new Error("Outstanding balances need review before they can be displayed.");
+  if (!res.ok) throw new Error("Unable to load friends and balances. Please retry.");
+  return res.json();
+}
 
 export async function getFriends(userId: string, query: string = "") {
   const { data, error } = await supabase
