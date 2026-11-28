@@ -33,9 +33,10 @@ was applied when created, but no recipient confirmation evidence exists. Its
 | cancel | borrower | none | reservation released | `payment_cancelled` |
 | dispute | lender | none | reservation released | `payment_disputed` |
 | confirm | lender | borrower `+a`, lender `-a`; zero-sum asserted | `refresh_debt` | `payment_confirmed` |
-| immediate POST (compatibility) | borrower | same as confirm, at creation | `refresh_debt` | `payment_confirmed` |
+| retired `POST /settlements` | any member | none — HTTP `410` | none | none |
 | correction request | borrower or lender | none | none | `correction_requested` |
-| correction approve | other party | exact inverse of original: borrower `-a`, lender `+a` | `refresh_debt` | `settlement_reversed` |
+| correction approve | other party | exact inverse of original: borrower `-a`, lender `+a` | `refresh_debt` | `correction_approved` |
+| correction reject | other party | none | none | `correction_rejected` |
 
 Repeating report/cancel/dispute/confirm with a new state-changing outcome is a
 `409`; repeating the same terminal transition with the same idempotency key

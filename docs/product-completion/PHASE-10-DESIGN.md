@@ -134,10 +134,13 @@ excludes unauthorized groups, and never aggregates currencies other than USD.
 
 ## 6. Partial settlement accounting (F01, F04, F05)
 
-The existing `POST /api/groups/{group_id}/settlements` remains an immediate
-applied-offline-payment endpoint for compatibility, now accepting any exact
-positive amount up to the borrower's current obligation to that lender. The
-new explicit confirmation flow uses `POST .../payment-reports`.
+The earlier immediate `POST /api/groups/{group_id}/settlements` write path was
+found to let a borrower erase their own debt by assertion and is therefore
+retired with HTTP `410 Gone`. The only ordinary new-payment path is
+`POST .../payment-reports` followed by the recipient's
+`POST .../payment-reports/{id}/confirm`; the report reserves the amount and the
+confirmation applies the signed delta once under the group lock. Legacy applied
+rows are preserved as `applied_legacy` with unknown confirmation metadata.
 
 Validation, all under the group advisory lock and ordered membership row locks:
 

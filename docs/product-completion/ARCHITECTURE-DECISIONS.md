@@ -20,6 +20,26 @@ Receipt extraction is an untrusted suggestion channel. A strict bounded schema s
 
 Device drafts are deliberately local and scoped by Supabase project, account, group, form/mode and expense ID. They store durable object paths and numeric state only — never bearer tokens, signed URLs, raw images or temporary URIs. A saved draft ID acts as a compare-and-swap guard, so a second mounted form cannot silently overwrite pending work. Account/group changes clear review working state, and stale async results are ignored by the latest-request guard.
 
+**Phase 10 decisions:** An ordinary offline payment is a borrower report, not a
+balance mutation. `POST /api/groups/{group_id}/payment-reports` reserves an
+amount under the group lock; only the named recipient may confirm it once, also
+under the group lock, after the outstanding debt is revalidated. The legacy
+`POST /settlements` write path now returns `410 Gone` so no old client can erase
+a debt by assertion. Already-applied legacy settlements remain `applied_legacy`
+with unknown confirmation metadata and are never relabelled as confirmed.
+
+Corrections are append-only full reversals requested by either involved party
+and approved or rejected by the other. A pending report is never reversed: it
+must be cancelled by the borrower or disputed by the lender. Reversal restores
+the exact original directed debt; no history row is deleted or silently edited.
+Group lifecycle guards block archive/departure while reports or corrections are
+unresolved, and all financial reads are scoped to active membership or explicit
+historical involvement. Friendship writes are backend-only; a canonical direct
+pair is a two-member group guarded by a unique index and immutable membership.
+Financial activity is written in the causing transaction, deduplicated, and
+immutable; the UI must treat a pending report as pending, never as a completed
+settlement.
+
 **Proposed policies to test before rollout**
 
 - Owner: settings, role changes, transfer/archive; admin: settings and ordinary invitations/removals; member: view and mutate owned expenses. None of the roles may edit another user's financial records. Departures preserve membership references; block if obligations or unresolved payments exist. Legacy owner-null groups require a reviewed claim rather than a guessed owner.

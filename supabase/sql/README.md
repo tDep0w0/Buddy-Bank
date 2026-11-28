@@ -40,6 +40,11 @@ Live read-only state (no writes were performed):
 | `011_group_lifecycle.sql` | Phase 8: group owner/archive/role/active state and durable invitations |
 | `012_expense_payers_and_rules.sql` | Phase 9: authoritative payer contributions, exact split rules and receipt metadata |
 | `013_expense_refunds.sql` | Phase 9: immutable append-only refunds and proportional participant reversals |
+| `014_friendship_lifecycle.sql` | Phase 10: durable request statuses, idempotent pairs, backend-only friendship writes and atomic accept RPC |
+| `015_direct_expense_context.sql` | Phase 10: one canonical direct pair and immutable direct-group membership |
+| `016_settlement_lifecycle.sql` | Phase 10: partial payment reports, confirmation metadata, corrections and pending-state indexes |
+| `017_financial_activity.sql` | Phase 10: immutable append-only activity events, including correction rejection |
+| `018_pending_financial_lifecycle_guards.sql` | Phase 10: block archive/departure while payment reports or corrections are unresolved |
 
 Scripts are idempotent where practical (`CREATE OR REPLACE`,
 `DROP POLICY IF EXISTS`, guarded DO blocks). Never put secrets in these files.
@@ -97,13 +102,17 @@ float-writing app instances before step 5 and deploy the Decimal backend with it
 On the product-completion branch, apply `009`–`013` in numeric order after
 `001`–`007` and their review gates (008 remains unimplemented). Include `009`
 before deploying the keyed expense client, `012` before advanced payer/rule
-clients, and `013` before refund clients. Stop incompatible legacy financial
-writers during the same window. Apply once with the approved direct database
-role in an isolated rehearsal first; use
+clients, and `013` before refund clients. Apply `014`–`018` in numeric order
+before deploying the Phase 10 friendship, direct-expense, payment-report,
+correction, activity and Home Dashboard clients. Stop incompatible legacy
+financial writers (including any client still calling `POST /settlements`)
+during the same window. Apply once with the approved direct database role in an
+isolated rehearsal first; use
 `bash scripts/render-supabase-test-schema.sh` for the exact fresh-install batch.
 See the [product migration plan](../../docs/product-completion/DATABASE-MIGRATION-PLAN.md)
 for grants, checksums and replay-safe recovery; do not drop successful request
-records, payer contributions or refund history once writes are served.
+records, payer contributions, refund history, correction history or immutable
+activity once writes are served.
 
 ## Disposable-database rehearsal evidence
 
@@ -123,6 +132,18 @@ and `007` in the order above, then re-applied `007` to confirm stability.
   unpaid rows were normalised to the stored balances; the paid `70.00` row and
   the expense drift were not altered, and no settlement event was invented.
   Live debt/balance drift still requires human review before applying `002`.
+
+### Phase 10 rehearsal
+
+`014`–`018` were also applied to two separate disposable loopback databases:
+a fresh 001–007/009–018 install (17 public tables, 34 check constraints,
+required unique indexes and service-role grants) and a Phase 9 upgrade seeded
+with a `$100.00` two-payer expense, a `$10.00` refund, a `$70.00` paid debt and
+applied settlement, a pending legacy request and zero-sum balances. The
+historical rows, balances and paid debt were unchanged after upgrade; no
+confirmation metadata, correction, or financial activity was invented. This is
+local rehearsal evidence only — **none of 014–018 has been applied to hosted
+Supabase**.
 
 ## Rollback notes
 
