@@ -1,43 +1,72 @@
-import { View, Text, StyleSheet, Image, TouchableOpacity } from "react-native";
+import { View, Text, StyleSheet, Image, TouchableOpacity, ActivityIndicator } from "react-native";
 import { Colors } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 
 interface Props {
   debtor: string;
   creditor: string;
-  amount: number;
-  onUp: () => void;
-  type: string;
+  amount: string;
+  debtorImageUrl?: string | null;
+  creditorImageUrl?: string | null;
+  onUp?: () => void;
+  isSubmitting?: boolean;
+  type: "owe" | "owed";
 }
 
-export default function DebtDetailElement({ debtor, creditor, amount, onUp, type }: Props) {
+export default function DebtDetailElement({
+  debtor,
+  creditor,
+  amount,
+  debtorImageUrl,
+  creditorImageUrl,
+  onUp,
+  isSubmitting = false,
+  type,
+}: Props) {
   const colorAmount = type === 'owe'
     ? Colors.red
     : Colors.primary;
-    
+  const avatarUrl = type === "owe" ? debtorImageUrl : creditorImageUrl;
+
   return (
     <View style={styles.card}>
       <View style={styles.header}>
         <Image
-          source={require("../../../assets/images/default_ava.jpg")}
+          source={avatarUrl ? { uri: avatarUrl } : require("../../../assets/images/default_ava.jpg")}
           style={styles.avatar}
         />
 
         <View>
           <Text style={styles.textLine}>
-            {debtor} owes {creditor}
+            {type === "owe" ? `You owe ${creditor}` : `${debtor} owes you`}
           </Text>
           <Text style={[styles.amount, {color: colorAmount}]}>${amount}</Text>
         </View>
       </View>
 
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.up} onPress={onUp}>
-          <View style={styles.circle}>
-            <Ionicons name="checkmark" size={22} color={Colors.primary} />
-          </View>
-          <Text style={styles.upText}>Settle Up</Text>
-        </TouchableOpacity>
+        {onUp ? (
+          <TouchableOpacity
+            style={[styles.up, isSubmitting && styles.disabled]}
+            onPress={onUp}
+            disabled={isSubmitting}
+            accessibilityRole="button"
+            accessibilityLabel={`Record offline payment of ${amount} to ${creditor}`}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator color={Colors.background} />
+            ) : (
+              <>
+                <View style={styles.circle}>
+                  <Ionicons name="checkmark" size={22} color={Colors.primary} />
+                </View>
+                <Text style={styles.upText}>Settle Up</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        ) : (
+          <Text style={styles.borrowerOnly}>Only the borrower can record payment.</Text>
+        )}
       </View>
     </View>
   );
@@ -99,6 +128,17 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     textAlign: "center",
     fontSize: 18
+  },
+
+  disabled: {
+    opacity: 0.6,
+  },
+
+  borrowerOnly: {
+    color: Colors.textGray,
+    fontSize: 13,
+    textAlign: "center",
+    paddingVertical: 8,
   },
 
   circle: {
