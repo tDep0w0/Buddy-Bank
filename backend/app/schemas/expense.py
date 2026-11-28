@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.db.models import ExpenseCategory
+from app.schemas.receipt import LedgerReceiptLine, ReceiptSummary
 from app.services.money import MonetaryValueError, to_money
 
 
@@ -63,15 +64,16 @@ class ExpenseSplitCreate(BaseModel):
 class ReceiptItemCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=160)
     price: Decimal
     splits: list[ExpenseSplitCreate] = Field(min_length=1)
     allocation_rule: AllocationRule | None = None
+    line_detail: LedgerReceiptLine | None = None
 
     @field_validator("price", mode="before")
     @classmethod
     def validate_price(cls, value: object) -> Decimal:
-        return _positive_money(value, "item price")
+        return to_money(value, field="item price", allow_zero=True, strict_decimals=True)
 
     @field_validator("splits")
     @classmethod
@@ -106,11 +108,12 @@ class ExpenseCreate(BaseModel):
     amount: Decimal
     description: str = Field(min_length=1)
     category: ExpenseCategory
-    items: Optional[list[ReceiptItemCreate]] = None
+    items: Optional[list[ReceiptItemCreate]] = Field(default=None, max_length=100)
     splits: list[ExpenseSplitCreate] = Field(min_length=1)
     payers: list[PayerContribution] | None = Field(default=None, min_length=1, max_length=200)
     allocation_rule: AllocationRule | None = None
     merchant: str | None = Field(default=None, min_length=1, max_length=160)
+    receipt_summary: ReceiptSummary | None = None
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -186,6 +189,7 @@ class ReceiptItemRead(BaseModel):
     created_at: datetime.datetime
     splits: list[ExpenseSplitRead] = Field(default_factory=list)
     allocation_rule: AllocationRule | None = None
+    line_detail: LedgerReceiptLine | None = None
 
     @field_validator("price", mode="before")
     @classmethod
@@ -212,6 +216,8 @@ class ExpenseRead(BaseModel):
     payers: list[PayerContribution] | None = None
     allocation_rule: AllocationRule | None = None
     merchant: str | None = None
+    refunded_amount: Decimal | None = None
+    receipt_summary: ReceiptSummary | None = None
 
     @field_validator("amount", mode="before")
     @classmethod

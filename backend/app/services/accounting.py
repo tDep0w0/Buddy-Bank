@@ -15,6 +15,7 @@ from typing import Any, Iterable, Sequence
 
 from app.schemas.balance import MemberExpense
 from app.services.allocation import allocate, cents
+from app.services.receipt_accounting import receipt_payables
 from app.services.money import (
     ZERO,
     AccountingInvariantError,
@@ -207,6 +208,20 @@ def validate_expense_request(expense_data: Any) -> ExpenseContribution:
         raise ExpenseValidationError("Itemized expenses derive their splits from items, not a group split rule")
     validate_rule(rule, contribution.amount, expense_data.splits)
 
+    summary = getattr(expense_data, "receipt_summary", None)
+    lines = [getattr(item, "line_detail", None) for item in expense_data.items or []]
+    if summary:
+        if not lines or any(line is None for line in lines):
+            raise ExpenseValidationError("Receipt reconciliation requires metadata for every item")
+        try:
+            payable = receipt_payables(summary, lines)
+        except ValueError as exc:
+            raise ExpenseValidationError(str(exc)) from exc
+        if payable != [cents(item.price) for item in expense_data.items]:
+            raise ExpenseValidationError("Supplied item prices do not match reconciled receipt payables")
+    elif any(line is not None for line in lines):
+        raise ExpenseValidationError("Receipt line details require a reconciliation summary")
+
     if not expense_data.items:
         return contribution
 
@@ -215,7 +230,7 @@ def validate_expense_request(expense_data: Any) -> ExpenseContribution:
     aggregate: dict[uuid.UUID, Decimal] = {}
 
     for item in expense_data.items:
-        price = to_money(item.price, field="item price")
+        price = to_money(item.price, field="item price", allow_zero=summary is not None)
         item_rule = getattr(item, "allocation_rule", None)
         validate_rule(item_rule, price, item.splits, quantity=getattr(getattr(item, "line_detail", None), "quantity", None))
         item_total += price

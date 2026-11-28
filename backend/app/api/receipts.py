@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+import requests
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -11,7 +12,7 @@ from app.api.deps import AuthenticatedUser, get_current_user
 from app.api.expense_guards import require_group_open
 from app.db.deps import get_db
 from app.db.models import Expense, UserGroup
-from app.services.ai_service import analyze_receipt
+from app.services.ai_service import analyze_receipt, analyze_receipt_v1
 from app.services.receipt_storage import create_receipt_signed_url, validate_receipt_path
 
 router = APIRouter(tags=["receipts"])
@@ -93,6 +94,7 @@ async def get_receipt_analysis(
     group_id: uuid.UUID,
     path: str,
     include_date: bool = False,
+    version: int | None = None,
     _current_user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -102,6 +104,8 @@ async def get_receipt_analysis(
     expense references the object.
     """
 
+    if version is not None and version != 1:
+        raise HTTPException(status_code=422, detail="Only receipt schema version 1 is supported.")
     validated_path = await _authorize(db, _current_user, group_id, path)
     await require_group_open(db, group_id)
     signed_url = await run_in_threadpool(
@@ -111,6 +115,13 @@ async def get_receipt_analysis(
         SIGNED_URL_TTL_SECONDS,
         _current_user.id,
     )
+    if version is not None:
+        try:
+            return await run_in_threadpool(analyze_receipt_v1, signed_url)
+        except requests.Timeout as exc:
+            raise HTTPException(status_code=504, detail="Receipt analysis timed out. Try again or enter the items manually.") from exc
+        except (requests.RequestException, ValueError, KeyError, IndexError, TypeError, RecursionError) as exc:
+            raise HTTPException(status_code=502, detail="Receipt analysis could not return a valid result. Retry or enter the items manually.") from exc
     if include_date:
         return await run_in_threadpool(analyze_receipt, signed_url, include_date=True)
     return await run_in_threadpool(analyze_receipt, signed_url)

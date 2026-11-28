@@ -13,6 +13,14 @@ export function parseMoneyToCents(input: string): number {
   return cents;
 }
 
+/** Editable receipt fields may be zero, unlike a positive expense amount. */
+export function parseNonNegativeMoneyToCents(input: string): number {
+  const normalized = input.trim().replace(/,/g, ".");
+  if (!normalized) throw new Error("Enter a valid amount with at most 2 decimals.");
+  if (/^0+(?:\.0{0,2})?$/.test(normalized)) return 0;
+  return parseMoneyToCents(normalized);
+}
+
 /** Parse a persisted decimal value, including zero or negative ledger values. */
 export function parseStoredMoneyToCents(input: string): number {
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(input.trim());

@@ -501,3 +501,47 @@ def test_expenses_router_is_mounted_in_main_app():
     paths = [getattr(route, "path", "") for route in main_app.routes]
 
     assert any(path.startswith("/api/expenses") for path in paths)
+
+
+def _patch_structured_receipt_dependencies(monkeypatch, patch_supabase, analyzer):
+    import requests
+
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "require_group_open", AsyncMock())
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", Mock(return_value=SIGNED_RECEIPT_URL))
+    monkeypatch.setattr(receipts, "analyze_receipt_v1", analyzer)
+    return f"/api/receipts/?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}&version=1"
+
+
+def test_structured_receipt_endpoint_uses_versioned_analyzer(receipts_client, patch_supabase, monkeypatch):
+    from app.schemas.receipt import ReceiptExtraction
+
+    suggestion = ReceiptExtraction.model_validate({
+        "version": 1, "merchant": "Cafe", "location": None, "occurred_on": "2025-02-03",
+        "date_status": "known", "currency": "USD",
+        "items": [{"name": "Coffee", "quantity": 1, "unit_price": "3.00", "line_total": "3.00", "discount": None}],
+        "subtotal": "3.00", "tax": "0.00", "tip": "0.00", "fees": None, "discount": None,
+        "grand_total": "3.00", "warnings": [],
+    })
+    analyzer = Mock(return_value=suggestion)
+    url = _patch_structured_receipt_dependencies(monkeypatch, patch_supabase, analyzer)
+    response = receipts_client.post(url, headers=AUTH_HEADERS)
+    assert response.status_code == 200
+    assert response.json()["version"] == 1
+    analyzer.assert_called_once_with(SIGNED_RECEIPT_URL)
+
+
+@pytest.mark.parametrize("failure,status", [("timeout", 504), ("malformed", 502)])
+def test_structured_receipt_failures_are_actionable(receipts_client, patch_supabase, monkeypatch, failure, status):
+    import requests
+
+    def fail(url):
+        if failure == "timeout":
+            raise requests.Timeout("slow provider")
+        raise ValueError("unexpected provider response")
+
+    url = _patch_structured_receipt_dependencies(monkeypatch, patch_supabase, fail)
+    response = receipts_client.post(url, headers=AUTH_HEADERS)
+    assert response.status_code == status
+    assert "manually" in response.json()["detail"]
