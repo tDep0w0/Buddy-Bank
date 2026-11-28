@@ -121,11 +121,12 @@ async def _balances(conn: asyncpg.Connection) -> dict[uuid.UUID, Decimal]:
 
 async def test_migration_001_and_002_accept_consistent_ledger(pg, session_factory):
     # Seed the pre-migration double-precision schema with values whose rounded
-    # totals already satisfy every accounting invariant.
+    # totals already satisfy every accounting invariant, including the reviewed
+    # historical paid-debt policy (lender >= 0, borrower <= 0).
     await _seed_identity(pg)
     await pg.execute(
         "insert into public.user_group (user_id, group_id, balance, expense) values "
-        "($1,$2,10.00,0.00), ($3,$2,-6.00,6.00), ($4,$2,-4.00,4.00)",
+        "($1,$2,10.00,0.00), ($3,$2,-10.00,6.00), ($4,$2,0.00,4.00)",
         A,
         GROUP,
         B,
@@ -156,9 +157,8 @@ async def test_migration_001_and_002_accept_consistent_ledger(pg, session_factor
         "insert into public.debt "
         "(group_id, lender_id, borrower_id, amount, is_paid) values ($1,$2,$3,$4,$5)",
         [
-            (GROUP, A, B, 6.00, False),
-            (GROUP, A, C, 4.00, False),
-            (GROUP, C, B, 1.00, True),
+            (GROUP, A, B, 10.00, False),
+            (GROUP, A, C, 1.00, True),
         ],
     )
 

@@ -265,6 +265,57 @@ with converted_expense as (
     ) d on d.group_id = m.group_id and d.user_id = m.user_id
    where m.balance < 0 and (d.amount is null or d.amount is distinct from -m.balance)
   union all
+  -- Cumulative member spend must never be negative.
+  select 'negative_member_spend', null::uuid, m.group_id,
+         jsonb_build_object('user_id', m.user_id, 'expense', m.expense)
+    from converted_member m
+   where m.expense < 0
+  union all
+  -- Unpaid debt endpoints must be distinct and both be real group members.
+  select 'unpaid_self_debt', null::uuid, d.group_id,
+         jsonb_build_object('user_id', d.borrower_id, 'amount', d.amount)
+    from converted_debt d
+   where d.is_paid = false and d.borrower_id = d.lender_id
+  union all
+  select 'unpaid_debt_missing_member', null::uuid, d.group_id,
+         jsonb_build_object('borrower_id', d.borrower_id, 'lender_id', d.lender_id,
+                            'amount', d.amount)
+    from converted_debt d
+   where d.is_paid = false
+     and (not exists (select 1 from converted_member b
+                       where b.group_id = d.group_id and b.user_id = d.borrower_id)
+       or not exists (select 1 from converted_member l
+                       where l.group_id = d.group_id and l.user_id = d.lender_id))
+  union all
+  -- Strict direction: borrower < 0 and lender > 0, including zero endpoints.
+  select 'unpaid_debt_zero_borrower_balance', null::uuid, d.group_id,
+         jsonb_build_object('borrower_id', d.borrower_id, 'lender_id', d.lender_id,
+                            'borrower_balance', b.balance)
+    from converted_debt d
+    join converted_member b on b.group_id = d.group_id and b.user_id = d.borrower_id
+   where d.is_paid = false and b.balance = 0
+  union all
+  select 'unpaid_debt_zero_lender_balance', null::uuid, d.group_id,
+         jsonb_build_object('borrower_id', d.borrower_id, 'lender_id', d.lender_id,
+                            'lender_balance', l.balance)
+    from converted_debt d
+    join converted_member l on l.group_id = d.group_id and l.user_id = d.lender_id
+   where d.is_paid = false and l.balance = 0
+  union all
+  select 'unpaid_debt_positive_borrower_balance', null::uuid, d.group_id,
+         jsonb_build_object('borrower_id', d.borrower_id, 'lender_id', d.lender_id,
+                            'borrower_balance', b.balance)
+    from converted_debt d
+    join converted_member b on b.group_id = d.group_id and b.user_id = d.borrower_id
+   where d.is_paid = false and b.balance > 0
+  union all
+  select 'unpaid_debt_negative_lender_balance', null::uuid, d.group_id,
+         jsonb_build_object('borrower_id', d.borrower_id, 'lender_id', d.lender_id,
+                            'lender_balance', l.balance)
+    from converted_debt d
+    join converted_member l on l.group_id = d.group_id and l.user_id = d.lender_id
+   where d.is_paid = false and l.balance < 0
+  union all
   select 'debt_direction_invalid', null::uuid, d.group_id,
          jsonb_build_object('borrower_id', d.borrower_id, 'lender_id', d.lender_id,
                             'borrower_balance', b.balance, 'lender_balance', l.balance)
@@ -274,11 +325,29 @@ with converted_expense as (
    where d.is_paid = false
      and (d.amount <= 0 or b.balance > 0 or l.balance < 0)
   union all
-  select 'paid_debt_amount_invalid', null::uuid, d.group_id,
-         jsonb_build_object('borrower_id', d.borrower_id, 'lender_id', d.lender_id,
-                            'amount', d.amount)
+  -- Historical paid debt is preserved, but must satisfy the conservative
+  -- reviewed policy: positive amount, real distinct endpoints, and no
+  -- contradiction of current balance direction.
+  select 'paid_debt_history_invalid', null::uuid, d.group_id,
+         jsonb_build_object(
+           'borrower_id', d.borrower_id, 'lender_id', d.lender_id, 'amount', d.amount,
+           'borrower_balance', (select b.balance from converted_member b
+                                 where b.group_id = d.group_id and b.user_id = d.borrower_id),
+           'lender_balance', (select l.balance from converted_member l
+                               where l.group_id = d.group_id and l.user_id = d.lender_id))
     from converted_debt d
-   where d.is_paid = true and d.amount <= 0
+   where d.is_paid = true
+     and (d.amount <= 0 or d.borrower_id = d.lender_id
+       or not exists (select 1 from converted_member b
+                       where b.group_id = d.group_id and b.user_id = d.borrower_id)
+       or not exists (select 1 from converted_member l
+                       where l.group_id = d.group_id and l.user_id = d.lender_id)
+       or exists (select 1 from converted_member b
+                   where b.group_id = d.group_id and b.user_id = d.borrower_id
+                     and b.balance > 0)
+       or exists (select 1 from converted_member l
+                   where l.group_id = d.group_id and l.user_id = d.lender_id
+                     and l.balance < 0))
 )
 select check_name, entity_id, group_id, detail
   from issues;

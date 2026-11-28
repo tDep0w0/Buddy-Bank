@@ -248,6 +248,11 @@ begin
   select count(*) into v_bad from pg_temp.m002_debt where amount <= 0;
   if v_bad > 0 then raise exception '002 preflight: % non-positive debt amounts', v_bad; end if;
 
+  -- 3a. Member spend is cumulative and must never be negative. A negative
+  --     value can be masked by another member's excess in the group total.
+  select count(*) into v_bad from pg_temp.m002_user_group where expense < 0;
+  if v_bad > 0 then raise exception '002 preflight: % members have negative spend', v_bad; end if;
+
   -- 4. Expense total equals its canonical top-level splits after conversion.
   select count(*) into v_bad
     from pg_temp.m002_expense e
@@ -359,18 +364,57 @@ begin
         on b.group_id = d.group_id and b.user_id = d.borrower_id
       join pg_temp.m002_user_group l
         on l.group_id = d.group_id and l.user_id = d.lender_id
+     -- Direction is enforced by the strict check 9b below; keep this
+     -- aggregate check limited to the amount itself.
      where d.is_paid = false
-       and (d.amount <= 0 or b.balance > 0 or l.balance < 0)
+       and d.amount <= 0
   )
   select count(*) into v_bad from bad_debt;
   if v_bad > 0 then raise exception '002 preflight: % debts disagree with member balances', v_bad; end if;
 
-  -- 10. Historical paid debt rows are retained, but must still be positive
-  --     and represent a real debt amount.
+  -- 9a. An unpaid debt must have two distinct, existing members. Earlier
+  --     joins alone silently dropped debts with a missing endpoint.
   select count(*) into v_bad
-    from pg_temp.m002_debt
-   where is_paid = true and amount <= 0;
-  if v_bad > 0 then raise exception '002 preflight: % paid debt rows have non-positive amounts', v_bad; end if;
+    from pg_temp.m002_debt d
+   where d.is_paid = false
+     and (d.borrower_id = d.lender_id
+       or not exists (select 1 from pg_temp.m002_user_group b
+                       where b.group_id = d.group_id and b.user_id = d.borrower_id)
+       or not exists (select 1 from pg_temp.m002_user_group l
+                       where l.group_id = d.group_id and l.user_id = d.lender_id));
+  if v_bad > 0 then raise exception '002 preflight: % unpaid debts have invalid participants', v_bad; end if;
+
+  -- 9b. Direction is strict for every unpaid debt: borrower < 0, lender > 0.
+  --     Zero-balance endpoints are rejected, not treated as neutral.
+  select count(*) into v_bad
+    from pg_temp.m002_debt d
+    join pg_temp.m002_user_group b
+      on b.group_id = d.group_id and b.user_id = d.borrower_id
+    join pg_temp.m002_user_group l
+      on l.group_id = d.group_id and l.user_id = d.lender_id
+   where d.is_paid = false
+     and (b.balance >= 0 or l.balance <= 0);
+  if v_bad > 0 then raise exception '002 preflight: % unpaid debts disagree with strict balance direction', v_bad; end if;
+
+  -- 10. Historical paid-debt policy (conservative, human-reviewed): paid rows
+  --     are preserved but must be structurally valid and must not contradict
+  --     current balance direction. They are NOT re-reconciled as current debt.
+  select count(*) into v_bad
+    from pg_temp.m002_debt d
+   where d.is_paid = true
+     and (d.amount <= 0
+       or d.borrower_id = d.lender_id
+       or not exists (select 1 from pg_temp.m002_user_group b
+                       where b.group_id = d.group_id and b.user_id = d.borrower_id)
+       or not exists (select 1 from pg_temp.m002_user_group l
+                       where l.group_id = d.group_id and l.user_id = d.lender_id)
+       or exists (select 1 from pg_temp.m002_user_group b
+                   where b.group_id = d.group_id and b.user_id = d.borrower_id
+                     and b.balance > 0)
+       or exists (select 1 from pg_temp.m002_user_group l
+                   where l.group_id = d.group_id and l.user_id = d.lender_id
+                     and l.balance < 0));
+  if v_bad > 0 then raise exception '002 preflight: % paid debt rows violate historical policy', v_bad; end if;
 
   raise notice '002 preflight passed; converting six monetary columns to numeric(12,2)';
 end
