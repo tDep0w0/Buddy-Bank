@@ -71,4 +71,5 @@ Backend was unchanged in Phase 11; its Phase 10 evidence remains `251 passed, 4 
 ## Branch and PR state
 
 - Original branch `feat/phase11-ux-dashboard` produced draft PR #5, whose secret-scan failed because the full commit range contained the already-replaced high-entropy fixture in `2f1b372`. The current tree was replayed as one clean commit on `feat/phase11-ux-dashboard-clean`; PR #5 was closed and superseded by draft PR #6. No force-push, allowlist or check bypass was used.
+- Draft PR #6 CI [run `46199135294`](https://github.com/tDep0w0/Buddy-Bank/actions/runs/46199135294) passed all three jobs: backend `SUCCESS` (1m52s), frontend `SUCCESS` (42s), secret-scan `SUCCESS` (14s). PR #5 runs `46198344263` and `46198575304` both ended with backend/frontend `SUCCESS` but secret-scan `FAILURE` on that historical fixture; PR #5 is closed.
 - Do not claim VERIFIED or merge until the blocked hosted/device gates are satisfied under a separately approved plan.
