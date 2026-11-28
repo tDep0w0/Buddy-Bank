@@ -181,7 +181,7 @@ export default function ProfileTab() {
         payload.image_url = imageUrlToSave; // <string | null>
       }
 
-      if (Object.keys(payload).length > 0) {
+      if (Object.keys(payload).length > 0 || profileMissing) {
         await updateUserProfile(uid, payload);
       }
 
