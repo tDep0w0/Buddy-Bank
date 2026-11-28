@@ -3,15 +3,15 @@ import { TouchableOpacity, Text, View, StyleSheet } from "react-native";
 import { Colors } from "@/constants/colors";
 import { router } from "expo-router";
 
-type Props = { receiptImageUrl?: string };
+type Props = { receiptPath?: string; groupId?: string };
 
-export default function ViewReceiptButton({ receiptImageUrl }: Props) {
+export default function ViewReceiptButton({ receiptPath, groupId }: Props) {
   return (
     <TouchableOpacity
       onPress={() => {
         router.push({
           pathname: "/otherTab/review-item/view-receipt",
-          params: { receiptImageUrl: receiptImageUrl || "" },
+          params: { receiptPath: receiptPath || "", groupId: groupId || "" },
         });
       }}
       style={styles.btn}
@@ -36,13 +36,9 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
   },
-  iconWrap: {
-    width: 24,
-    height: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  icon: { fontSize: 16, color: "#fff" },
-  text: { color: "#fff", marginLeft: 8, fontWeight: "600" },
+  iconWrap: { width: 24, alignItems: "center" },
+  icon: { fontSize: 18 },
+  text: { color: Colors.textGray, fontWeight: "600" },
 });

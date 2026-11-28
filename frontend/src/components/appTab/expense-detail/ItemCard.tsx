@@ -16,11 +16,13 @@ export type DetailItem = {
 
 export default function ItemsCard({
   items, onPressItem,
-  receiptImageUrl,
+  receiptPath,
+  groupId,
 }: {
   items: DetailItem[];
   onPressItem: (item: DetailItem) => void;
-  receiptImageUrl?: string | null;
+  receiptPath?: string | null;
+  groupId?: string;
 }) {
   return (
     <View style={styles.card}>
@@ -52,12 +54,12 @@ export default function ItemsCard({
 
       <TouchableOpacity
         onPress={() => {
-          if (receiptImageUrl) router.push({ pathname: '/otherTab/expense-detail/view-receipt', params: { receiptImageUrl } });
+          if (receiptPath) router.push({ pathname: '/otherTab/expense-detail/view-receipt', params: { receiptPath, groupId } });
         }}
         style={styles.viewReceipt}
       >
         <Text style={styles.receiptIcon}>🧾</Text>
-        <Text style={styles.viewText}>{receiptImageUrl ? 'View Original Receipt' : 'No receipt image'}</Text>
+        <Text style={styles.viewText}>{receiptPath ? 'View Original Receipt' : 'No receipt image'}</Text>
       </TouchableOpacity>
     </View>
   );

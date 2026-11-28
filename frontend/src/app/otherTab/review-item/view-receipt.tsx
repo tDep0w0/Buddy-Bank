@@ -1,24 +1,52 @@
-import React from "react";
-import { View, StyleSheet, Image, Text } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, Image, Text, View } from "react-native";
 import { Colors } from "@/constants/colors";
 import { useLocalSearchParams } from "expo-router";
+import { getReceiptSignedUrl } from "@/services/receipt";
 
 export default function ViewReceiptScreen() {
-  const { receiptImageUrl } = useLocalSearchParams<{
-    receiptImageUrl?: string;
+  const { receiptPath, groupId } = useLocalSearchParams<{
+    receiptPath?: string;
+    groupId?: string;
   }>();
+  const [signedUrl, setSignedUrl] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    if (!receiptPath || !groupId) {
+      setError("No receipt image available");
+      return;
+    }
+    setError("");
+    getReceiptSignedUrl(receiptPath, groupId)
+      .then((url) => {
+        if (active) setSignedUrl(url);
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setSignedUrl("");
+          setError(cause instanceof Error ? cause.message : "Unable to open receipt");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [receiptPath, groupId]);
 
   return (
     <View style={styles.screen}>
       <View style={styles.center}>
-        {receiptImageUrl ? (
+        {signedUrl ? (
           <Image
-            source={{ uri: receiptImageUrl }}
+            source={{ uri: signedUrl }}
             style={styles.img}
             resizeMode="contain"
           />
+        ) : error ? (
+          <Text style={styles.placeholder}>{error}</Text>
         ) : (
-          <Text style={styles.placeholder}>No receipt image available</Text>
+          <ActivityIndicator color={Colors.primary} />
         )}
       </View>
     </View>

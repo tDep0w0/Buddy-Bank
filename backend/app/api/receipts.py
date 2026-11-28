@@ -1,15 +1,106 @@
-from fastapi import APIRouter, Depends
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import AuthenticatedUser, get_current_user
+from app.db.deps import get_db
+from app.db.models import Expense, UserGroup
 from app.services.ai_service import analyze_receipt
+from app.services.receipt_storage import create_receipt_signed_url, validate_receipt_path
 
 router = APIRouter(tags=["receipts"])
+
+SIGNED_URL_TTL_SECONDS = 300
+
+
+async def is_group_member(
+    db: AsyncSession, user_id: uuid.UUID, group_id: uuid.UUID
+) -> bool:
+    result = await db.execute(
+        select(UserGroup.user_id).where(
+            UserGroup.group_id == group_id, UserGroup.user_id == user_id
+        )
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def is_receipt_attached(
+    db: AsyncSession, group_id: uuid.UUID, path: str
+) -> bool:
+    """True when the exact object path is referenced by a group expense."""
+
+    result = await db.execute(
+        select(Expense.id).where(
+            Expense.group_id == group_id, Expense.receipt_image_url == path
+        )
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def _authorize(
+    db: AsyncSession, actor: AuthenticatedUser, group_id: uuid.UUID, path: str
+) -> str:
+    if not await is_group_member(db, actor.id, group_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of this group.",
+        )
+    return validate_receipt_path(path, group_id)
+
+
+@router.get("/signed-url")
+async def get_receipt_signed_url(
+    group_id: uuid.UUID,
+    path: str,
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Issue a fresh signed URL for an attached receipt.
+
+    Any current group member may view a receipt that is already attached to a
+    group expense. The path must be referenced by an expense in that group;
+    unbound objects cannot be browsed by other members.
+    """
+
+    validated_path = await _authorize(db, _current_user, group_id, path)
+    if not await is_receipt_attached(db, group_id, validated_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Receipt is not attached to an expense in this group.",
+        )
+    signed_url = await run_in_threadpool(
+        create_receipt_signed_url,
+        validated_path,
+        group_id,
+        SIGNED_URL_TTL_SECONDS,
+    )
+    return {"signedUrl": signed_url, "expiresIn": SIGNED_URL_TTL_SECONDS}
 
 
 @router.post("/")
 async def get_receipt_analysis(
-    image_url: str,
+    group_id: uuid.UUID,
+    path: str,
     _current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    return await run_in_threadpool(analyze_receipt, image_url)
+    """Analyze an unbound receipt uploaded by the caller.
+
+    Ownership is required here because this is the scan/attach step, before any
+    expense references the object.
+    """
+
+    validated_path = await _authorize(db, _current_user, group_id, path)
+    signed_url = await run_in_threadpool(
+        create_receipt_signed_url,
+        validated_path,
+        group_id,
+        SIGNED_URL_TTL_SECONDS,
+        _current_user.id,
+    )
+    return await run_in_threadpool(analyze_receipt, signed_url)
