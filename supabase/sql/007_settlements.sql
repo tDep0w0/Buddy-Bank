@@ -1,5 +1,6 @@
 -- Phase 5 settlement ledger. Prepared locally; apply only after migrations
--- 001-005 and the database has the NUMERIC(12,2) financial columns.
+-- 001-006 (including 006_private_receipt_storage.sql) and after confirming the
+-- database has the NUMERIC(12,2) financial columns.
 -- This migration preserves every existing debt row. Legacy is_paid rows remain
 -- untouched and are not copied into settlement history because their actor and
 -- payment timestamp are unknown.

@@ -99,6 +99,12 @@ async def refresh_debt(group_id: uuid.UUID, db: AsyncSession) -> None:
         if not debt.is_paid:
             await db.delete(debt)
 
+    # Flush deletions before inserting replacements. The migration's partial
+    # unique index permits one unpaid row per pair, and SQLAlchemy may otherwise
+    # issue INSERT before DELETE in one unit of work. This remains inside the
+    # caller-owned transaction and is not an intermediate commit.
+    await db.flush()
+
     if obligations:
         db.add_all(
             [

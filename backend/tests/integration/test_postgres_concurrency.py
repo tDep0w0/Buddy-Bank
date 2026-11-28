@@ -69,7 +69,7 @@ async def _setup_post_migration(conn: asyncpg.Connection) -> None:
     await apply_sql_file(conn, "001_add_expense_created_by.sql")
     await apply_sql_file(conn, "002_expense_money_numeric.sql")
     await apply_sql_file(conn, "003_protect_financial_history_on_account_deletion.sql")
-    await apply_sql_file(conn, "006_settlements.sql")
+    await apply_sql_file(conn, "007_settlements.sql")
     await _seed_identity(conn)
     await _seed_members(conn)
 
@@ -548,11 +548,11 @@ async def test_settlement_requires_authenticated_borrower_and_group_membership(p
     async with make_settlement_client(session_factory, A) as lender_client:
         lender_response = await lender_client.post(
             f"/api/groups/{GROUP}/settlements",
-            json=_settlement_payload(),
+            json=_settlement_payload(lender=B),
         )
         spoof_response = await lender_client.post(
             f"/api/groups/{GROUP}/settlements",
-            json={**_settlement_payload(), "borrower_id": str(B)},
+            json={**_settlement_payload(lender=B), "borrower_id": str(B)},
         )
 
     outsider = uuid.UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
@@ -703,6 +703,7 @@ async def test_settlement_followed_by_new_expense_and_legacy_paid_history(pg, se
     assert settled.status_code == 200, settled.text
     assert await pg.fetchval("select count(*) from public.debt where is_paid = true and amount = 5.00") == 1
     assert await pg.fetchval("select count(*) from public.settlement") == 1
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = false") == 0
 
     async with make_expense_client(session_factory, A) as client:
         after = await client.post(
@@ -721,16 +722,93 @@ async def test_migration_preserves_legacy_paid_debt_without_fabricating_settleme
     await _seed_identity(pg)
     await _seed_members(pg)
     await pg.execute(
+        "update public.user_group set balance = case user_id "
+        "when $1 then 2.31 when $2 then -0.43 else -0.70 end where group_id = $3",
+        A,
+        B,
+        GROUP,
+    )
+    await pg.execute(
         "insert into public.debt (group_id, lender_id, borrower_id, amount, is_paid) "
-        "values ($1,$2,$3,7.25,true)",
+        "values ($1,$2,$3,70.00,true)",
         GROUP,
         A,
         B,
     )
-    await apply_sql_file(pg, "006_settlements.sql")
+
+    # Mirror Supabase roles before 004/006 so both migrations' grants are tested.
+    for role in ("anon", "authenticated", "service_role"):
+        if not await pg.fetchval("select 1 from pg_roles where rolname = $1", role):
+            await pg.execute(f"create role {role}")
+        await pg.execute(f"grant usage on schema public to {role}")
+    await pg.execute("grant usage on schema auth to anon, authenticated, service_role")
+    await pg.execute(
+        "create or replace function auth.uid() returns uuid language sql stable "
+        "as $$ select nullif(current_setting('app.current_user_id', true), '')::uuid $$"
+    )
+    await apply_sql_file(pg, "004_expense_rls_grants_proposal.sql")
+    await apply_sql_file(pg, "005_harden_rpcs.sql")
+    await apply_sql_file(pg, "007_settlements.sql")
 
     preserved = await pg.fetchrow("select amount, is_paid from public.debt where group_id = $1", GROUP)
-    assert preserved["amount"] == Decimal("7.25")
+    assert preserved["amount"] == Decimal("70.00")
     assert preserved["is_paid"] is True
     assert await pg.fetchval("select count(*) from public.settlement") == 0
     assert await pg.fetchval("select id is not null from public.debt where group_id = $1", GROUP)
+    preserved_balances = await pg.fetch(
+        "select user_id, balance from public.user_group where group_id = $1 order by user_id",
+        GROUP,
+    )
+    assert [(row["user_id"], row["balance"]) for row in preserved_balances] == [
+        (A, Decimal("2.31")),
+        (B, Decimal("-0.43")),
+        (C, Decimal("-0.70")),
+    ]
+
+    debt_schema = await pg.fetchrow(
+        """
+        select c.relrowsecurity,
+               (select array_agg(a.attname order by k.ordinality)
+                  from pg_index i
+                  cross join lateral unnest(i.indkey) with ordinality k(attnum, ordinality)
+                  join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+                 where i.indrelid = 'public.debt'::regclass and i.indisprimary) as pk,
+               (select pg_get_expr(i.indpred, i.indrelid)
+                  from pg_index i join pg_class ix on ix.oid = i.indexrelid
+                 where i.indrelid = 'public.debt'::regclass
+                   and ix.relname = 'debt_current_obligation_key') as current_predicate
+          from pg_class c where c.oid = 'public.debt'::regclass
+        """
+    )
+    assert debt_schema["relrowsecurity"] is True
+    assert debt_schema["pk"] == ["id"]
+    assert "is_paid = false" in debt_schema["current_predicate"]
+    assert await pg.fetchval(
+        "select has_table_privilege('authenticated', 'public.debt', 'SELECT')"
+    ) is True
+    assert await pg.fetchval(
+        "select has_table_privilege('authenticated', 'public.debt', 'INSERT')"
+    ) is False
+    assert await pg.fetchval(
+        "select has_table_privilege('anon', 'public.debt', 'SELECT')"
+    ) is False
+
+    settlement_access = await pg.fetchrow(
+        """
+        select c.relrowsecurity,
+               has_table_privilege('anon', 'public.settlement', 'SELECT') as anon_read,
+               has_table_privilege('authenticated', 'public.settlement', 'SELECT') as member_read,
+               has_table_privilege('authenticated', 'public.settlement', 'INSERT') as member_write,
+               has_table_privilege('service_role', 'public.settlement', 'SELECT') as backend_read,
+               has_table_privilege('service_role', 'public.settlement', 'INSERT') as backend_write,
+               exists (select 1 from pg_policy p where p.polrelid = c.oid) as has_policy
+          from pg_class c where c.oid = 'public.settlement'::regclass
+        """
+    )
+    assert settlement_access["relrowsecurity"] is True
+    assert settlement_access["anon_read"] is False
+    assert settlement_access["member_read"] is False
+    assert settlement_access["member_write"] is False
+    assert settlement_access["backend_read"] is True
+    assert settlement_access["backend_write"] is True
+    assert settlement_access["has_policy"] is False

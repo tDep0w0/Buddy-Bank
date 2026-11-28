@@ -256,7 +256,7 @@ def test_paid_debt_history_does_not_block_rebuilt_current_obligation():
         assert len(session.added) == 1
         assert session.added[0].is_paid is False
         assert session.added[0].borrower_id == BOB
-        assert session.flushes == 1
+        assert session.flushes == 2
 
     asyncio.run(run())
 
