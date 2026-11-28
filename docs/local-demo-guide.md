@@ -1,0 +1,146 @@
+# Local demo guide
+
+This guide is for a **local, non-public demo only**. Do not run SQL migrations,
+financial writes or signup against an unapproved database. No live Supabase
+mutation is performed by these steps.
+
+## 1. Verify the environment
+
+```bash
+node --version          # CI: v22.23.5
+npm --version           # CI: 10.9.9
+python3 --version       # 3.12.x
+xcode-select -p         # must end in /Applications/Xcode.app/Contents/Developer for iOS Simulator
+xcrun simctl list devices available
+```
+
+Only key **presence**, never values:
+
+```bash
+sed -E 's/=.*/=<redacted>/' backend/.env
+sed -E 's/=.*/=<redacted>/' frontend/.env
+```
+
+Required names:
+
+- `backend/.env`: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `SUPABASE_URL`, `SUPABASE_KEY`, `OPENROUTER_API_KEY`.
+- `frontend/.env`: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, optionally `EXPO_PUBLIC_API_URL` (default `http://localhost:8000/api`).
+
+For a physical device, replace `localhost` with your Mac LAN IP, for example
+`http://192.168.1.20:8000/api`.
+
+## 2. Start the backend
+
+```bash
+cd backend
+source venv/bin/activate          # or: python3 -m venv venv && pip install -r requirements.lock
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+In another shell:
+
+```bash
+curl -sS -i http://127.0.0.1:8000/health
+curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8000/docs
+```
+
+Expected: `200` with `{"status":"ok"}` and docs `200`.
+
+## 3. Prepare the frontend
+
+```bash
+cd frontend
+npm ci                            # must succeed; do not replace with npm install
+npx expo install --check
+npx expo-doctor
+npm run lint
+npm run typecheck
+npm test
+```
+
+Expected on CI-equivalent Node 22/npm 10: `npm ci` adds 1020 packages, lint has
+0 errors (7 warnings), typecheck has 0 errors, Vitest passes 5 files / 36 tests,
+`expo install --check` reports “Dependencies are up to date”, and Expo Doctor
+reports `18/18 checks passed`.
+
+## 4. Launch options
+
+### Expo Go (recommended for this dependency set)
+
+```bash
+cd frontend
+npx expo start
+```
+
+Scan the QR code with Expo Go on the same Wi-Fi. The current packages
+(`expo-secure-store`, `expo-sqlite`, `expo-image-picker`, `expo-web-browser`,
+`react-native-svg`) are supported by Expo Go. A native development build is only
+needed if custom native code/config plugins are added later.
+
+### iOS Simulator
+
+```bash
+cd frontend
+npm run ios                       # equivalent to npx expo start --ios
+```
+
+This requires full Xcode and a simulator runtime. Current Mac status: only
+Command Line Tools are selected (`/Library/Developer/CommandLineTools`),
+`/Applications/Xcode.app` is absent and `xcrun simctl` is unavailable. The
+launch therefore stops with:
+
+> Xcode must be fully installed before you can continue.
+
+After installing Xcode, run:
+
+```bash
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+xcrun simctl list devices available
+npm run ios
+```
+
+Do not install Xcode without explicit approval; it is a large system dependency.
+
+### Bundle-only verification (no simulator needed)
+
+```bash
+cd frontend
+npx expo export --platform ios --output-dir /tmp/buddy-bank-ios-export
+```
+
+A successful export proves the JavaScript bundle compiles, **not** that the app
+ran end-to-end on a simulator.
+
+## 5. Practical E2E checklist
+
+Use a disposable/test account and test group. Do not use real financial data.
+
+1. **Auth** — sign up or log in with a test account; confirm session persists after reload (SecureStore on native).
+2. **Groups** — create a test group, open it, and verify the member list.
+3. **Friends** — search for another test user, send/accept a request, and see the friendship status update.
+4. **Expense (manual)** — add an expense with an exact decimal amount, choose split participants, save, and verify amount/splits in detail view.
+5. **Expense (receipt)** — upload a receipt; confirm it is stored at a private `groupId/...` path, not a public URL; open it via signed URL; verify a non-owner group member can view an attached receipt.
+6. **Balances/debts** — verify the simplified debt list matches the test expense splits.
+7. **Offline settlement** — as the borrower, record a full settlement; confirm the app states no money was transferred, history shows the event with actor/time, and current debt is derived from it. Retry the same idempotency key and confirm no duplicate.
+8. **Legacy paid debt** — open a historical `is_paid` row; confirm it is displayed as legacy history and not backfilled into settlement history.
+9. **Backend** — check `/docs`, `/health`, and that requests carry a bearer token.
+
+Stop after step 9 if any screen asks to apply SQL migrations or change live storage policies.
+
+## 6. SQL/dashboard actions (manual approval required)
+
+Live Supabase is currently read-only verified: no migrations applied, six money
+columns still `double precision`, permissive policies, three non-hardened RPCs,
+public receipts bucket, no settlement table, and one `236.00` drift group with
+paid debt `70.00`.
+
+The exact apply order and verification queries are in
+[`supabase/sql/README.md`](../supabase/sql/README.md). In short:
+
+1. Backup/PITR, capture grants/policies/functions/FKs and stop old writers.
+2. `001` → reconciliation → `002` report (review every row) → `002` conversion.
+3. `003` **only after separate technical-lead approval**; account deletion stays deferred.
+4. `004` + `005` atomically → `006` → `007`.
+5. Regenerate `frontend/src/types/database.ts` from the migrated schema.
+
+Never run these against live Supabase without explicit approval.

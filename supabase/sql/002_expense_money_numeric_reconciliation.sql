@@ -8,8 +8,11 @@
 --   select * from public.expense_money_002_reconciliation_report()
 --    order by check_name, group_id, entity_id;
 --
--- Run the report again after 002; numeric columns are accepted by the same
--- expressions and remaining rows indicate data that needs follow-up review.
+-- `accepted_zero_top_level_split` is informational: legacy zero allocations
+-- are allowed only when no item allocation exists for the same user/expense
+-- and every other invariant still reconciles. `zero_top_level_split_with_item_allocation`
+-- is a blocker. Run the report again after 002; numeric columns are accepted by
+-- the same expressions and remaining rows indicate data that needs follow-up review.
 
 create or replace function public.expense_money_002_reconciliation_report()
 returns table (
@@ -90,6 +93,34 @@ with converted_expense as (
    where d.amount is null or not (abs(d.amount) <= 9999999999.99)
       or d.is_paid is null
   union all
+  -- Accepted legacy no-op allocations are reported for human review, not as
+  -- automatic repairs. A zero row that also has item allocations is a blocker.
+  select 'accepted_zero_top_level_split', s.id, e.group_id,
+          jsonb_build_object('user_id', s.user_id, 'amount', s.amount,
+                             'item_allocation', coalesce((
+                               select sum(i.amount) from converted_split i
+                                where i.expense_id = s.expense_id
+                                  and i.user_id = s.user_id
+                                  and i.receipt_item_id is not null
+                             ), 0))
+     from converted_split s
+     join public.expense e on e.id = s.expense_id
+    where s.receipt_item_id is null and s.amount = 0
+   union all
+  select 'zero_top_level_split_with_item_allocation', s.id, e.group_id,
+          jsonb_build_object('user_id', s.user_id, 'item_allocation',
+                             (select sum(i.amount) from converted_split i
+                               where i.expense_id = s.expense_id
+                                 and i.user_id = s.user_id
+                                 and i.receipt_item_id is not null))
+     from converted_split s
+     join public.expense e on e.id = s.expense_id
+    where s.receipt_item_id is null and s.amount = 0
+      and exists (select 1 from converted_split i
+                   where i.expense_id = s.expense_id
+                     and i.user_id = s.user_id
+                     and i.receipt_item_id is not null)
+   union all
   select 'rounded_expense_overflow', e.id, e.group_id,
          jsonb_build_object('amount', e.amount, 'rounded', round(e.amount::numeric, 2))
     from public.expense e
@@ -207,6 +238,8 @@ with converted_expense as (
       select expense_id, user_id, sum(amount) as amount
         from converted_split
        where receipt_item_id is null
+         and expense_id in (select distinct expense_id from converted_split
+                             where receipt_item_id is not null)
        group by expense_id, user_id
     ) c
     full join (
@@ -216,7 +249,8 @@ with converted_expense as (
        group by expense_id, user_id
     ) i on i.expense_id = c.expense_id and i.user_id = c.user_id
     left join converted_expense e on e.id = coalesce(c.expense_id, i.expense_id)
-   where c.amount is distinct from i.amount
+   where coalesce(c.amount, 0) is distinct from coalesce(i.amount, 0)
+     and (c.amount > 0 or i.amount is not null)
   union all
   select 'group_balance_not_zero', null::uuid, m.group_id,
          jsonb_build_object('balance_sum', m.amount)

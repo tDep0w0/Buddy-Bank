@@ -77,6 +77,37 @@ def test_duplicate_top_level_split_users_rejected():
         )
 
 
+def test_zero_top_level_split_rejected_for_new_writes():
+    with pytest.raises(ValidationError, match="greater than zero"):
+        ExpenseCreate.model_validate(
+            _payload(
+                splits=[
+                    {"user_id": str(PAYER), "amount": "0.00"},
+                    {"user_id": str(BOB), "amount": "30.00"},
+                ]
+            )
+        )
+
+
+def test_durable_receipt_path_is_accepted():
+    path = f"{GROUP}/99999999-9999-4999-8999-999999999999.jpg"
+    assert ExpenseCreate.model_validate(_payload(receipt_image_url=path)).receipt_image_url == path
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "https://example.supabase.co/storage/v1/object/sign/receipts/file.jpg?token=abc",
+        "11111111-1111-4111-8111-111111111111/99999999-9999-4999-8999-999999999999.jpg",
+        f"{GROUP}/not-a-uuid.jpg",
+        f"{GROUP}/99999999-9999-4999-8999-999999999999.exe",
+    ],
+)
+def test_invalid_receipt_path_is_rejected(path):
+    with pytest.raises(ValidationError, match="receipt_image_url"):
+        ExpenseCreate.model_validate(_payload(receipt_image_url=path))
+
+
 def test_duplicate_item_split_users_rejected():
     with pytest.raises(ValidationError, match="only once"):
         ExpenseCreate.model_validate(

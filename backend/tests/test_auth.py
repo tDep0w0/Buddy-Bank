@@ -15,7 +15,15 @@ from app.main import app as main_app
 VALID_USER_ID = UUID("11111111-1111-4111-8111-111111111111")
 VALID_GROUP_ID = UUID("22222222-2222-4222-8222-222222222222")
 AUTH_HEADERS = {"Authorization": "Bearer valid-token"}
-IMAGE_URL = "http://example.com/receipt.jpg"
+RECEIPT_PATH = (
+    "22222222-2222-4222-8222-222222222222/"
+    "99999999-9999-4999-8999-999999999999.jpg"
+)
+SIGNED_RECEIPT_URL = (
+    "http://127.0.0.1:54321/storage/v1/object/sign/receipts/"
+    "22222222-2222-4222-8222-222222222222/"
+    "99999999-9999-4999-8999-999999999999.jpg?token=test"
+)
 
 
 def _valid_supabase_response() -> SimpleNamespace:
@@ -150,18 +158,28 @@ def test_supabase_service_failure_is_not_invalid_credentials(
     assert "www-authenticate" not in response.headers
 
 
-def test_unauthenticated_receipt_request_rejected_before_ai(main_client, monkeypatch):
+def test_unauthenticated_receipt_request_rejected_before_signing(
+    receipts_client, monkeypatch
+):
     ai_mock = Mock(return_value=[{"item": "coffee", "price": 5.0}])
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    member_mock = AsyncMock(return_value=True)
     monkeypatch.setattr(receipts, "analyze_receipt", ai_mock)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+    monkeypatch.setattr(receipts, "is_group_member", member_mock)
 
-    response = main_client.post(f"/api/receipts/?image_url={IMAGE_URL}")
+    response = receipts_client.post(
+        f"/api/receipts/?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}"
+    )
 
     assert response.status_code == 401
+    member_mock.assert_not_awaited()
+    signer_mock.assert_not_called()
     ai_mock.assert_not_called()
 
 
 def test_authenticated_receipt_request_reaches_ai(
-    main_client, patch_supabase, monkeypatch
+    receipts_client, patch_supabase, monkeypatch
 ):
     calls = []
 
@@ -170,17 +188,169 @@ def test_authenticated_receipt_request_reaches_ai(
         return _valid_supabase_response()
 
     patch_supabase(get_user)
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
     ai_mock = Mock(return_value=[{"item": "coffee", "price": 5.0}])
     monkeypatch.setattr(receipts, "analyze_receipt", ai_mock)
 
-    response = main_client.post(
-        f"/api/receipts/?image_url={IMAGE_URL}", headers=AUTH_HEADERS
+    response = receipts_client.post(
+        f"/api/receipts/?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}",
+        headers=AUTH_HEADERS,
     )
 
     assert response.status_code == 200
     assert response.json() == [{"item": "coffee", "price": 5.0}]
-    ai_mock.assert_called_once_with(IMAGE_URL)
+    signer_mock.assert_called_once_with(
+        RECEIPT_PATH,
+        VALID_GROUP_ID,
+        receipts.SIGNED_URL_TTL_SECONDS,
+        VALID_USER_ID,
+    )
+    ai_mock.assert_called_once_with(SIGNED_RECEIPT_URL)
     assert calls == ["valid-token"]
+
+
+def test_receipt_signed_url_is_fresh_after_authorization(
+    receipts_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "is_receipt_attached", AsyncMock(return_value=True))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+
+    response = receipts_client.get(
+        f"/api/receipts/signed-url?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "signedUrl": SIGNED_RECEIPT_URL,
+        "expiresIn": receipts.SIGNED_URL_TTL_SECONDS,
+    }
+    signer_mock.assert_called_once_with(
+        RECEIPT_PATH, VALID_GROUP_ID, receipts.SIGNED_URL_TTL_SECONDS
+    )
+
+
+def test_non_owner_member_can_view_attached_receipt(
+    receipts_client, patch_supabase, monkeypatch
+):
+    """Attached receipts are group-readable, not uploader-only."""
+
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "is_receipt_attached", AsyncMock(return_value=True))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+
+    response = receipts_client.get(
+        f"/api/receipts/signed-url?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert signer_mock.call_args.args[3:] == ()
+
+
+def test_signed_url_rejects_unbound_receipt(
+    receipts_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "is_receipt_attached", AsyncMock(return_value=False))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+
+    response = receipts_client.get(
+        f"/api/receipts/signed-url?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 404
+    signer_mock.assert_not_called()
+
+
+def test_receipt_request_rejects_non_member(
+    receipts_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=False))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+
+    response = receipts_client.post(
+        f"/api/receipts/?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 403
+    signer_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["http://example.com/receipt.jpg", "../../other/file.jpg", "/absolute.jpg"],
+)
+def test_receipt_request_rejects_untrusted_paths(
+    receipts_client, patch_supabase, monkeypatch, path
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+
+    response = receipts_client.post(
+        f"/api/receipts/?group_id={VALID_GROUP_ID}&path={path}",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 422
+    signer_mock.assert_not_called()
+
+
+def test_receipt_request_rejects_another_group_path(
+    receipts_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+    other_path = (
+        "33333333-3333-4333-8333-333333333333/"
+        "99999999-9999-4999-8999-999999999999.jpg"
+    )
+
+    response = receipts_client.post(
+        f"/api/receipts/?group_id={VALID_GROUP_ID}&path={other_path}",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 403
+    signer_mock.assert_not_called()
+
+
+def test_signed_url_request_rejects_another_group_path(
+    receipts_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    signer_mock = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer_mock)
+    other_path = (
+        "33333333-3333-4333-8333-333333333333/"
+        "99999999-9999-4999-8999-999999999999.jpg"
+    )
+
+    response = receipts_client.get(
+        f"/api/receipts/signed-url?group_id={VALID_GROUP_ID}&path={other_path}",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 403
+    signer_mock.assert_not_called()
 
 
 def test_unauthenticated_user_search_rejected(main_client, monkeypatch):
@@ -228,9 +398,13 @@ def test_only_one_post_users_route_exists():
 
 
 def test_receipt_ai_call_runs_outside_event_loop(
-    main_client, patch_supabase, monkeypatch
+    receipts_client, patch_supabase, monkeypatch
 ):
     patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        receipts, "create_receipt_signed_url", Mock(return_value=SIGNED_RECEIPT_URL)
+    )
     observed = {}
 
     def fake_analyze(image_url):
@@ -243,8 +417,9 @@ def test_receipt_ai_call_runs_outside_event_loop(
 
     monkeypatch.setattr(receipts, "analyze_receipt", fake_analyze)
 
-    response = main_client.post(
-        f"/api/receipts/?image_url={IMAGE_URL}", headers=AUTH_HEADERS
+    response = receipts_client.post(
+        f"/api/receipts/?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}",
+        headers=AUTH_HEADERS,
     )
 
     assert response.status_code == 200
@@ -260,6 +435,9 @@ def test_openapi_advertises_bearer_security():
 
     for path in ("/api/receipts/", "/api/users/"):
         assert schema["paths"][path]["post"]["security"] == [{"BearerAuth": []}]
+    assert schema["paths"]["/api/receipts/signed-url"]["get"]["security"] == [
+        {"BearerAuth": []}
+    ]
 
 
 EXPENSE_PAYLOAD = {

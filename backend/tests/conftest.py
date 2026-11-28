@@ -48,6 +48,22 @@ def main_client() -> TestClient:
 
 
 @pytest.fixture
+def receipts_client() -> TestClient:
+    from app.api import receipts
+
+    app = FastAPI()
+    app.include_router(receipts.router, prefix="/api/receipts")
+
+    async def fake_db():
+        yield object()
+
+    app.dependency_overrides[get_db] = fake_db
+
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
 def expenses_client() -> TestClient:
     from app.api import expenses
 

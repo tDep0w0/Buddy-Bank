@@ -9,4 +9,11 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*'],
   },
+  {
+    // Vitest exposes only conditional exports; the default resolver cannot see it.
+    files: ['**/*.test.ts', '**/*.test.tsx'],
+    rules: {
+      'import/no-unresolved': ['error', { ignore: ['^vitest$'] }],
+    },
+  },
 ]);

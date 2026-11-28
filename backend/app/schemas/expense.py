@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime
 import uuid
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -72,6 +72,7 @@ class ExpenseCreate(BaseModel):
 
     payer_id: uuid.UUID
     group_id: uuid.UUID
+    # Durable private-storage object path, never a signed or public URL.
     receipt_image_url: Optional[str] = None
     amount: Decimal
     description: str = Field(min_length=1)
@@ -83,6 +84,28 @@ class ExpenseCreate(BaseModel):
     @classmethod
     def validate_amount(cls, value: object) -> Decimal:
         return _positive_money(value, "expense amount")
+
+    @field_validator("receipt_image_url")
+    @classmethod
+    def validate_receipt_image_url(
+        cls, value: Optional[str], info: Any
+    ) -> Optional[str]:
+        if value is None:
+            return None
+        parts = value.split("/")
+        if len(parts) != 2:
+            raise ValueError("receipt_image_url must be a private storage path")
+        try:
+            path_group = uuid.UUID(parts[0])
+            leaf, extension = parts[1].rsplit(".", 1)
+            uuid.UUID(leaf)
+        except (ValueError, AttributeError) as exc:
+            raise ValueError("receipt_image_url must be a private storage path") from exc
+        if extension.lower() not in {"jpg", "jpeg", "png", "webp"}:
+            raise ValueError("receipt_image_url has an unsupported image extension")
+        if path_group != info.data.get("group_id"):
+            raise ValueError("receipt_image_url must belong to the expense group")
+        return value
 
     @field_validator("splits")
     @classmethod

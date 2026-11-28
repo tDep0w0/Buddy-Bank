@@ -16,7 +16,10 @@
 --   3. Apply 001_add_expense_created_by.sql first if it is not already applied.
 --   4. Run 002_expense_money_numeric_reconciliation.sql and review every row.
 --   5. Reconcile or quarantine inconsistent groups by human decision. This
---      migration does not do that automatically.
+--      migration does not do that automatically. Legacy top-level splits at
+--      exactly zero are accepted only when every expense/item/group/debt
+--      invariant still reconciles; negative splits and unnecessary new zero
+--      allocations remain invalid.
 --   6. Run this file. If it fails, fix the reported data or restore the backup;
 --      never bypass a failed preflight.
 --   7. Deploy the Decimal backend in the same release window.
@@ -239,16 +242,38 @@ begin
   if v_bad > 0 then raise exception '002 preflight: % debt.amount values overflow after rounding', v_bad; end if;
 
   -- 3. Positive-only amounts for rows that represent charges/allocations.
+  --    Top-level splits are the exception: legacy rows at exactly zero are
+  --    preserved when the accounting and item-allocation checks below still
+  --    reconcile. Negative splits and zero item splits remain invalid, and
+  --    new request DTOs continue to reject zero allocations.
   select count(*) into v_bad from pg_temp.m002_expense where amount <= 0;
   if v_bad > 0 then raise exception '002 preflight: % non-positive expense amounts', v_bad; end if;
   select count(*) into v_bad from pg_temp.m002_receipt_item where price <= 0;
   if v_bad > 0 then raise exception '002 preflight: % non-positive item prices', v_bad; end if;
-  select count(*) into v_bad from pg_temp.m002_expense_split where amount <= 0;
-  if v_bad > 0 then raise exception '002 preflight: % non-positive split amounts', v_bad; end if;
+  select count(*) into v_bad from pg_temp.m002_expense_split where amount < 0;
+  if v_bad > 0 then raise exception '002 preflight: % negative split amounts', v_bad; end if;
+  select count(*) into v_bad from pg_temp.m002_expense_split
+   where receipt_item_id is not null and amount <= 0;
+  if v_bad > 0 then raise exception '002 preflight: % non-positive item split amounts', v_bad; end if;
   select count(*) into v_bad from pg_temp.m002_debt where amount <= 0;
   if v_bad > 0 then raise exception '002 preflight: % non-positive debt amounts', v_bad; end if;
 
-  -- 3a. Member spend is cumulative and must never be negative. A negative
+  -- 3b. A preserved zero-value top-level allocation must be an accounting no-op:
+  --     that user must not also have item splits for the same expense. Item
+  --     allocations are detail only and must aggregate to the canonical share.
+  select count(*) into v_bad
+    from pg_temp.m002_expense_split z
+   where z.receipt_item_id is null
+     and z.amount = 0
+     and exists (
+       select 1 from pg_temp.m002_expense_split i
+        where i.expense_id = z.expense_id
+          and i.user_id = z.user_id
+          and i.receipt_item_id is not null
+     );
+  if v_bad > 0 then raise exception '002 preflight: % zero top-level splits have item allocations', v_bad; end if;
+
+  -- 3c. Member spend is cumulative and must never be negative. A negative
   --     value can be masked by another member's excess in the group total.
   select count(*) into v_bad from pg_temp.m002_user_group where expense < 0;
   if v_bad > 0 then raise exception '002 preflight: % members have negative spend', v_bad; end if;
@@ -290,11 +315,20 @@ begin
    where i.amount is not null and i.amount is distinct from e.amount;
   if v_bad > 0 then raise exception '002 preflight: % item totals disagree with expense totals', v_bad; end if;
 
-  -- 7. Item allocations aggregate exactly to canonical top-level allocations.
-  with canonical as (
+  -- 7. Where item rows exist, item allocations aggregate exactly to canonical
+  --    top-level allocations. Expenses without item rows are not compared to a
+  --    synthetic zero allocation. A canonical zero row with no item allocation
+  --    is an accepted legacy no-op; an item allocation for a missing or zero
+  --    canonical user still fails.
+  with item_expenses as (
+    select distinct expense_id
+      from pg_temp.m002_expense_split
+     where receipt_item_id is not null
+  ), canonical as (
     select expense_id, user_id, sum(amount) as amount
       from pg_temp.m002_expense_split
      where receipt_item_id is null
+       and expense_id in (select expense_id from item_expenses)
      group by expense_id, user_id
   ), item_allocated as (
     select expense_id, user_id, sum(amount) as amount
@@ -305,7 +339,8 @@ begin
   select count(*) into v_bad
     from canonical c full join item_allocated i
       on i.expense_id = c.expense_id and i.user_id = c.user_id
-   where c.amount is distinct from i.amount;
+   where coalesce(c.amount, 0) is distinct from coalesce(i.amount, 0)
+     and (c.amount > 0 or i.amount is not null);
   if v_bad > 0 then raise exception '002 preflight: % item allocations disagree with canonical splits', v_bad; end if;
 
   -- 8. Every group's converted balances sum to exact zero, and member spend

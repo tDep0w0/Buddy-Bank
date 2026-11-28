@@ -5,60 +5,91 @@ import { API_URL, getAuthHeaders } from "./api";
 
 export type ReceiptItem = { item: string; price: number };
 
-/**
- * Upload to the private receipts bucket and return a short-lived signed URL.
- * This requires authenticated upload/read policies on that bucket.
- */
-export async function uploadReceiptImage(localUri: string): Promise<string> {
-  // Use expo-file-system's File class which supports .arrayBuffer() natively in RN
-  const file = new File(localUri);
-  const arrayBuffer = await file.arrayBuffer();
+export const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+const MIME_TO_EXTENSION: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-  const fileName = `${Crypto.randomUUID()}.jpg`;
+function assertGroupId(groupId: string): void {
+  if (!UUID_PATTERN.test(groupId)) throw new Error("Invalid group for receipt.");
+}
 
-  const { data, error } = await supabase.storage
-    .from("receipts")
-    .upload(fileName, arrayBuffer, {
-      contentType: "image/jpeg",
-      upsert: false,
-    });
-
-  if (error) throw error;
-
-  const { data: signed, error: signedError } = await supabase.storage
-    .from("receipts")
-    .createSignedUrl(data.path, 60 * 60);
-  if (signedError) throw signedError;
-  return signed.signedUrl;
+async function readError(response: Response, fallback: string): Promise<Error> {
+  const body = await response.json().catch(() => ({}));
+  const detail = (body as Record<string, unknown>).detail;
+  if (typeof detail === "string" && detail) return new Error(detail);
+  return new Error(fallback);
 }
 
 /**
- * Call the backend AI service to analyze a receipt image.
- * Returns an array of { item, price }.
+ * Upload to the private receipts bucket and return the durable object path.
+ * Signed URLs are never persisted; the backend issues fresh ones after auth.
  */
-export async function analyzeReceipt(imageUrl: string): Promise<ReceiptItem[]> {
+export async function uploadReceiptImage(
+  localUri: string,
+  groupId: string,
+): Promise<string> {
+  assertGroupId(groupId);
+
+  const file = new File(localUri);
+  if (!file.size || file.size > MAX_RECEIPT_BYTES) {
+    throw new Error("Receipt image must be between 1 byte and 5 MiB.");
+  }
+  const contentType = file.type.toLowerCase();
+  const extension = MIME_TO_EXTENSION[contentType];
+  if (!extension) throw new Error("Receipt image must be JPEG, PNG, or WebP.");
+
+  const path = `${groupId}/${Crypto.randomUUID()}.${extension}`;
+  const arrayBuffer = await file.arrayBuffer();
+  const { data, error } = await supabase.storage
+    .from("receipts")
+    .upload(path, arrayBuffer, { contentType, upsert: false });
+
+  if (error) throw error;
+  return data?.path ?? path;
+}
+
+/** Ask the backend to sign an authorized, already-uploaded receipt path. */
+export async function getReceiptSignedUrl(
+  path: string,
+  groupId: string,
+): Promise<string> {
   const response = await fetch(
-    `${API_URL}/receipts/?image_url=${encodeURIComponent(imageUrl)}`,
+    `${API_URL}/receipts/signed-url?group_id=${encodeURIComponent(groupId)}` +
+      `&path=${encodeURIComponent(path)}`,
+    { headers: await getAuthHeaders() },
+  );
+  if (!response.ok) throw await readError(response, "Failed to open receipt");
+  const body = (await response.json()) as { signedUrl?: string };
+  if (!body.signedUrl) throw new Error("Receipt image is unavailable.");
+  return body.signedUrl;
+}
+
+/** Send the private object path, never a client-supplied URL, to the AI API. */
+export async function analyzeReceipt(
+  path: string,
+  groupId: string,
+): Promise<ReceiptItem[]> {
+  const response = await fetch(
+    `${API_URL}/receipts/?group_id=${encodeURIComponent(groupId)}` +
+      `&path=${encodeURIComponent(path)}`,
     { method: "POST", headers: await getAuthHeaders() },
   );
 
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(
-      (err as Record<string, string>).detail || "Failed to analyze receipt",
-    );
-  }
-
+  if (!response.ok) throw await readError(response, "Failed to analyze receipt");
   return await response.json();
 }
 
-/**
- * Upload a receipt image and analyze it in one step.
- */
+/** Upload a receipt image and analyze it in one step. */
 export async function scanReceipt(
   localUri: string,
-): Promise<{ imageUrl: string; items: ReceiptItem[] }> {
-  const imageUrl = await uploadReceiptImage(localUri);
-  const items = await analyzeReceipt(imageUrl);
-  return { imageUrl, items };
+  groupId: string,
+): Promise<{ receiptPath: string; items: ReceiptItem[] }> {
+  const receiptPath = await uploadReceiptImage(localUri, groupId);
+  const items = await analyzeReceipt(receiptPath, groupId);
+  return { receiptPath, items };
 }

@@ -7,6 +7,7 @@ export type ReceiptItemCreateDto = {
 export type ExpenseCreateDto = {
   payer_id: string;
   group_id: string;
+  /** Durable private-storage object path, never a signed or public URL. */
   receipt_image_url?: string | null;
   amount: string;
   description: string;

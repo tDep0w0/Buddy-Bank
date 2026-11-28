@@ -34,7 +34,7 @@ export default function AddExpensesScreen() {
   const [categoryModal, setCategoryModal] = useState(false);
   const [splitMode, setSplitMode] = useState<"equal" | "custom">("equal");
   const [participants, setParticipants] = useState<Participant[]>([]);
-  const [receiptUrl, setReceiptUrl] = useState<string>();
+  const [receiptPath, setReceiptPath] = useState<string>();
   const [receiptError, setReceiptError] = useState("");
   const [scanning, setScanning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -88,7 +88,7 @@ export default function AddExpensesScreen() {
     if (!review.reviewed || review.items.length === 0) return;
     const totalCents = review.items.reduce((sum, item) => sum + item.priceCents, 0);
     setAmountText(formatCents(totalCents));
-    setReceiptUrl(review.receiptImageUrl || undefined);
+    setReceiptPath(review.receiptPath || undefined);
     const aggregate = aggregateItemAllocations(review.items.map((item) => ({
       allocations: allocateEvenly(item.priceCents, item.sharedWith).map((row) => ({ user_id: row.user_id, amount_cents: row.amount_cents })),
     })));
@@ -98,15 +98,15 @@ export default function AddExpensesScreen() {
       amountText: aggregate.has(member.id) ? formatCents(aggregate.get(member.id)!) : "",
     })));
     setSplitMode("custom");
-  }, [review.reviewed, review.items, review.receiptImageUrl]);
+  }, [review.reviewed, review.items, review.receiptPath]);
 
   const included = participants.filter((member) => member.included);
   const handleReceiptPicked = async (localUri: string) => {
-    setReceiptUrl(localUri);
+    setReceiptPath(localUri);
     setReceiptError("");
     setScanning(true);
     try {
-      const { imageUrl, items } = await scanReceipt(localUri);
+      const { receiptPath: uploadedPath, items } = await scanReceipt(localUri, groupId);
       const reviewItems = items.map((item, index) => ({
         id: `receipt_${Date.now()}_${index}`,
         name: item.item.trim(),
@@ -118,14 +118,15 @@ export default function AddExpensesScreen() {
       reviewStore.init({
         items: reviewItems,
         members: people.map(({ id, name }) => ({ id, name })),
-        receiptImageUrl: imageUrl,
+        receiptPath: uploadedPath,
+        groupId,
         totalBillCents: reviewItems.reduce((sum, item) => sum + item.priceCents, 0),
       });
-      setReceiptUrl(imageUrl);
+      setReceiptPath(uploadedPath);
       router.push({ pathname: "/otherTab/review-item", params: { amount: formatCents(reviewStore.getTotalBillCents()) } });
     } catch (cause) {
       setReceiptError(cause instanceof Error ? cause.message : "Receipt analysis failed.");
-      setReceiptUrl(undefined);
+      setReceiptPath(undefined);
     } finally {
       setScanning(false);
     }
@@ -136,7 +137,8 @@ export default function AddExpensesScreen() {
     reviewStore.init({
       items: mockItems,
       members: people.map(({ id, name }) => ({ id, name })),
-      receiptImageUrl: "",
+      receiptPath: "",
+      groupId,
       totalBillCents: 1250,
     });
     setReceiptError("");
@@ -192,7 +194,10 @@ export default function AddExpensesScreen() {
         category: categoryId === "food" ? "fd" : categoryId as ExpenseCreateDto["category"],
         splits: splits.map((split) => ({ user_id: split.user_id, amount: formatCents(split.amount_cents) })),
         items,
-        receipt_image_url: receiptUrl?.startsWith("http") ? receiptUrl : null,
+        receipt_image_url:
+          receiptPath && !receiptPath.startsWith("http") && !receiptPath.startsWith("file:")
+            ? receiptPath
+            : null,
       };
       await postExpense(payload);
       reviewStore.reset();
@@ -219,7 +224,7 @@ export default function AddExpensesScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <AmountHeader value={amountText} onAmountChange={setAmountText} />
         <View style={{ height: 12 }} />
-        <ScanReceiptButton receiptUrl={receiptUrl} onChangeReceipt={handleReceiptPicked} loading={scanning} />
+        <ScanReceiptButton receiptUrl={receiptPath} onChangeReceipt={handleReceiptPicked} loading={scanning} />
         {receiptError ? <View><Text style={styles.error}>{receiptError}</Text><TouchableOpacity onPress={useMockReceipt}><Text style={styles.mockLink}>Continue with sample receipt data</Text></TouchableOpacity></View> : null}
         <View style={{ height: 22 }} />
         <DescriptionField value={desc} onChange={setDesc} onNotesPress={() => setCategoryModal(true)} />
