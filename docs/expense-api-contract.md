@@ -238,3 +238,97 @@ allocations, balances and debt rows; it does not apply the historical paid `70.0
 or create settlement events. The complete prepared order is `001`–`007`, with
 `007_settlements.sql` supplied by Codex for the Phase 5 settlement decision. No script
 has been applied to live Supabase.
+## Phase 7 API additions
+
+- `POST /api/expenses/` accepts `Idempotency-Key: <UUID>`. After migration 009, the same actor/key with the same validated body returns the original response; a different body returns `409`. Existing unkeyed calls are not replay-safe. Replays require current group membership.
+- `ExpenseRead.revision` is an opaque server-issued snapshot revision. Pass `If-Match: "<revision>"` on PUT to reject a stale edit with `412`. Omission of the header retains legacy serial write behavior.
+- On PUT, omit `receipt_image_url` to keep the attached path, pass `null` to detach it, or pass a different private path to replace it. New attachments require object ownership and matching image data. A retained attachment is not reprocessed by AI. Existing itemized edits using `If-Match` must keep item allocations rather than replace them with a manual split.
+
+## Phase 9 API additions
+
+All Phase 7 rules above remain in force. New fields are optional; older
+single-payer clients keep their previous behavior. Every monetary value is a
+two-decimal string and every mutation remains serialized by the group lock.
+
+### Expense rules and multiple payers
+
+`ExpenseCreate`/`ExpenseRead` add:
+
+- `payers: [{user_id, amount}]` — authoritative credits. Their exact sum is
+  `amount`. `payer_id` remains a display alias and is seeded from the first
+  contribution. A payer need not consume any share.
+- `allocation_rule: {mode, weights}` — `equal` (all weights `1`), `percentage`
+  (positive integer basis points summing to `10000`), or `shares` (positive
+  integers, maximum `1000000`). `quantity` is available on item rules when a
+  receipt line records a positive integer quantity; assigned units must sum to
+  that quantity. Calculated rules may allocate zero cents to a participant.
+- `merchant`, `receipt_summary`; `ExpenseRead` also returns `refunded_amount`.
+- `ReceiptItemCreate/Read.line_detail` stores the raw receipt line
+  (`quantity`, `unit_price`, `line_total` net of item discount, `discount`).
+
+Allocation uses arbitrary-precision integer cents with largest remainder and
+lexical user-ID ties. Item splits must aggregate exactly to the top-level
+shares; accounting applies only the top-level shares. Itemized expenses reject
+a top-level `allocation_rule`.
+
+### Structured receipt analysis
+
+`POST /api/receipts/?group_id=<uuid>&path=<object-path>&version=1` returns a
+strict `version: 1` extraction. It uses the same Bearer/group/ownership guards
+as the legacy endpoint. `version` is an integer query parameter; any value
+other than `1` returns `422`. Provider timeout returns `504`; an incomplete,
+redirected or malformed extraction returns `502`; both messages direct the
+client to retry or enter values manually. The client must present extracted
+values as editable suggestions, never as authoritative ledger values.
+
+`ReceiptSummary` is a separate, user-confirmed ledger object:
+
+```json
+{
+  "version": 1,
+  "source": "manual | scan",
+  "currency": "USD",
+  "subtotal": "45.00",
+  "tax": "3.15",
+  "tip": "9.00",
+  "fees": "0.00",
+  "discount": "0.00",
+  "extracted_total": "57.15",
+  "confirmed_total": "57.15"
+}
+```
+
+The server recomputes payable cents from every `line_detail`: net line totals
+must equal `subtotal`; receipt discount is allocated first; tax, fees and tip
+are then allocated on post-discount lines. The computed grand total must equal
+`confirmed_total` exactly and each supplied item `price` must equal its
+computed payable. A mismatch is rejected with `422`; no balancing item is
+invented. Non-USD receipt suggestions must be corrected or entered manually.
+
+### Refunds
+
+| Method | Path | Success | Notes |
+|---|---|---|---|
+| `GET` | `/{expense_id}/refunds` | `200 RefundRead[]` | Any current group member; append-only history. |
+| `POST` | `/{expense_id}/refunds` | `200 RefundRead` | Known expense creator only. Requires `Idempotency-Key: <UUID>` and `If-Match: "<revision>"`. |
+
+Request body:
+
+```json
+{
+  "occurred_on": "2025-01-01",
+  "note": "Optional note",
+  "recipients": [{ "user_id": "uuid", "amount": "2.00" }]
+}
+```
+
+Each recipient must be an original payer with enough remaining contribution.
+Participant shares are reduced proportionally to the remaining unreversed
+shares. The balance delta is `−cash returned + share reduced`; prior
+settlements remain applied. A different body with a reused key returns `409`,
+exact replay returns the original `200`, and a stale revision returns `412`.
+After a refund the original expense cannot be edited or deleted (`409`).
+A non-creator receives `403`; an archived group rejects the write before
+accounting. History rows
+are protected by PostgreSQL triggers and contain actor, date, note, request
+fingerprint, recipients and immutable reductions.

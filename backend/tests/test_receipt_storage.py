@@ -169,3 +169,8 @@ def test_ai_service_does_not_follow_redirects(monkeypatch):
             "http://127.0.0.1:54321/storage/v1/object/sign/receipts/group/file.jpg?token=abc"
         )
     assert captured["allow_redirects"] is False
+@pytest.mark.parametrize("value,expected", [("2024-02-29", "2024-02-29"), ("2023-02-29", None), ("2024-02-29T12:00:00Z", None)])
+def test_receipt_suggests_only_iso_purchase_dates(value, expected):
+    result = ai_service.structured_receipt(f'```json\n{{"items":[{{"item":"Tea","price":2}}],"suggested_occurred_on":"{value}"}}\n```')
+    assert result == {"items": [{"item": "Tea", "price": 2}], "suggested_occurred_on": expected}
+    assert ai_service.structured_receipt("[]") == {"items": [], "suggested_occurred_on": None}

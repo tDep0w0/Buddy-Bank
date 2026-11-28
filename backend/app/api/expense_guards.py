@@ -32,7 +32,7 @@ from decimal import Decimal
 from typing import Iterable
 
 from fastapi import HTTPException, status
-from sqlalchemy import bindparam, select, text
+from sqlalchemy import bindparam, case, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Expense as DBExpense
@@ -52,6 +52,7 @@ class ExpenseContext:
     payer_id: uuid.UUID
     amount: Decimal
     created_by: uuid.UUID | None
+    receipt_image_url: str | None = None
 
 
 def _signed32(value: int) -> int:
@@ -84,13 +85,19 @@ async def locked_group_member_ids(
     """Step 2: lock membership rows deterministically and return member IDs."""
 
     stmt = (
-        select(UserGroup.user_id)
+        select(case((UserGroup.active, UserGroup.user_id)))
         .where(UserGroup.group_id == bindparam("lock_group_id"))
         .order_by(UserGroup.user_id)
         .with_for_update()
     )
     result = await db.execute(stmt, {"lock_group_id": group_id})
-    return set(result.scalars().all())
+    return {member for member in result.scalars().all() if member is not None}
+
+
+async def require_group_open(db: AsyncSession, group_id: uuid.UUID) -> None:
+    result = await db.execute(text('select archived_at from public."group" where id = :open_group_id'), {"open_group_id": group_id})
+    if result.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="This group is archived and read-only.")
 
 
 async def is_group_member(
@@ -101,6 +108,7 @@ async def is_group_member(
     stmt = select(UserGroup.user_id).where(
         UserGroup.user_id == bindparam("actor_id"),
         UserGroup.group_id == bindparam("check_group_id"),
+        UserGroup.active,
     )
     result = await db.execute(
         stmt, {"actor_id": user_id, "check_group_id": group_id}
@@ -119,6 +127,7 @@ async def load_expense_context(
         DBExpense.payer_id,
         DBExpense.amount,
         DBExpense.created_by,
+        DBExpense.receipt_image_url,
     ).where(DBExpense.id == bindparam("expense_context_id"))
     result = await db.execute(
         stmt.execution_options(populate_existing=True),
@@ -133,6 +142,7 @@ async def load_expense_context(
         payer_id=row[2],
         amount=row[3],
         created_by=row[4],
+        receipt_image_url=row[5],
     )
 
 
@@ -189,6 +199,7 @@ async def require_write_context(
         or actor_id not in member_ids
     ):
         raise _not_found()
+    await require_group_open(db, context.group_id)
     return context, member_ids
 
 
@@ -199,6 +210,7 @@ def validate_participants(
 
     allowed = set(member_ids)
     participants = [expense.payer_id]
+    participants.extend(payer.user_id for payer in expense.payers or [])
     participants.extend(split.user_id for split in expense.splits)
     for item in expense.items or []:
         participants.extend(split.user_id for split in item.splits)

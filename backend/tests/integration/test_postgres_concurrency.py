@@ -43,7 +43,7 @@ SPLIT_ITEM_B = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 SPLIT_ITEM_C = uuid.UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
 
-async def _seed_identity(conn: asyncpg.Connection) -> None:
+async def _seed_identity(conn: asyncpg.Connection, *, legacy_group: bool = True) -> None:
     await conn.executemany(
         "insert into auth.users (id, email) values ($1, $2)",
         [(user_id, f"{user_id}@example.com") for user_id in (A, B, C)],
@@ -52,9 +52,10 @@ async def _seed_identity(conn: asyncpg.Connection) -> None:
         'insert into public."user" (id, username, realname) values ($1, $2, $3)',
         [(A, "alice", "Alice"), (B, "bob", "Bob"), (C, "carol", "Carol")],
     )
-    await conn.execute(
-        'insert into public."group" (id, name) values ($1, $2)', GROUP, "Trip"
-    )
+    if legacy_group:
+        await conn.execute(
+            'insert into public."group" (id, name) values ($1, $2)', GROUP, "Trip"
+        )
 
 
 async def _seed_members(conn: asyncpg.Connection) -> None:
@@ -65,13 +66,30 @@ async def _seed_members(conn: asyncpg.Connection) -> None:
     )
 
 
-async def _setup_post_migration(conn: asyncpg.Connection) -> None:
+async def _setup_post_migration(conn: asyncpg.Connection, *, through_009: bool = False) -> None:
     await apply_sql_file(conn, "001_add_expense_created_by.sql")
     await apply_sql_file(conn, "002_expense_money_numeric.sql")
     await apply_sql_file(conn, "003_protect_financial_history_on_account_deletion.sql")
+    from tests.integration.test_storage_hardening import _ensure_roles_and_storage_stub
+    await _ensure_roles_and_storage_stub(conn)
+    await apply_sql_file(conn, "004_expense_rls_grants_proposal.sql")
+    await apply_sql_file(conn, "005_harden_rpcs.sql")
+    await apply_sql_file(conn, "006_private_receipt_storage.sql")
     await apply_sql_file(conn, "007_settlements.sql")
     await _seed_identity(conn)
     await _seed_members(conn)
+    await apply_sql_file(conn, "009_expense_create_requests.sql")
+    if through_009:
+        return
+    await apply_sql_file(conn, "010_expense_occurrence_date.sql")
+    await apply_sql_file(conn, "011_group_lifecycle.sql")
+    await apply_sql_file(conn, "012_expense_payers_and_rules.sql")
+    await apply_sql_file(conn, "013_expense_refunds.sql")
+    await apply_sql_file(conn, "014_friendship_lifecycle.sql")
+    await apply_sql_file(conn, "015_direct_expense_context.sql")
+    await apply_sql_file(conn, "016_settlement_lifecycle.sql")
+    await apply_sql_file(conn, "017_financial_activity.sql")
+    await apply_sql_file(conn, "018_pending_financial_lifecycle_guards.sql")
 
 
 def _payload(
@@ -500,6 +518,27 @@ def _settlement_payload(*, lender=A, amount="10.00", key=None):
     }
 
 
+async def _report(session_factory, payload, *, borrower=B):
+    """Borrower report; no financial effect yet."""
+
+    async with make_settlement_client(session_factory, borrower) as client:
+        return await client.post(
+            f"/api/groups/{GROUP}/payment-reports", json=payload
+        )
+
+
+async def _settle(session_factory, payload, *, borrower=B, lender=A):
+    """Report plus the recipient confirmation that applies the effect once."""
+
+    report = await _report(session_factory, payload, borrower=borrower)
+    if report.status_code != 200:
+        return report
+    async with make_settlement_client(session_factory, lender) as client:
+        return await client.post(
+            f"/api/groups/{GROUP}/payment-reports/{report.json()['id']}/confirm"
+        )
+
+
 async def _create_debt(pg, session_factory, amount="10.00"):
     await _setup_post_migration(pg)
     async with make_expense_client(session_factory, A) as client:
@@ -515,11 +554,7 @@ async def test_successful_full_settlement_records_history_and_zero_sum(pg, sessi
     await _create_debt(pg, session_factory)
     key = uuid.uuid4()
 
-    async with make_settlement_client(session_factory, B) as client:
-        response = await client.post(
-            f"/api/groups/{GROUP}/settlements",
-            json=_settlement_payload(key=key),
-        )
+    response = await _settle(session_factory, _settlement_payload(key=key))
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -547,11 +582,11 @@ async def test_settlement_requires_authenticated_borrower_and_group_membership(p
     # a different borrower, and a nonmember cannot call the group endpoint.
     async with make_settlement_client(session_factory, A) as lender_client:
         lender_response = await lender_client.post(
-            f"/api/groups/{GROUP}/settlements",
+            f"/api/groups/{GROUP}/payment-reports",
             json=_settlement_payload(lender=B),
         )
         spoof_response = await lender_client.post(
-            f"/api/groups/{GROUP}/settlements",
+            f"/api/groups/{GROUP}/payment-reports",
             json={**_settlement_payload(lender=B), "borrower_id": str(B)},
         )
 
@@ -565,7 +600,7 @@ async def test_settlement_requires_authenticated_borrower_and_group_membership(p
     )
     async with make_settlement_client(session_factory, outsider) as outsider_client:
         outsider_response = await outsider_client.post(
-            f"/api/groups/{GROUP}/settlements",
+            f"/api/groups/{GROUP}/payment-reports",
             json=_settlement_payload(),
         )
 
@@ -580,11 +615,11 @@ async def test_settlement_rejects_self_payment_and_invalid_amounts(pg, session_f
     await _create_debt(pg, session_factory)
     async with make_settlement_client(session_factory, B) as client:
         self_response = await client.post(
-            f"/api/groups/{GROUP}/settlements",
+            f"/api/groups/{GROUP}/payment-reports",
             json=_settlement_payload(lender=B),
         )
         invalid_responses = [
-            await client.post(f"/api/groups/{GROUP}/settlements", json=_settlement_payload(amount=amount))
+            await client.post(f"/api/groups/{GROUP}/payment-reports", json=_settlement_payload(amount=amount))
             for amount in ("0.00", "-1.00", "0.001", "NaN", "10000000000.00", 10.0)
         ]
 
@@ -597,21 +632,15 @@ async def test_settlement_rejects_self_payment_and_invalid_amounts(pg, session_f
 async def test_settlement_idempotency_replays_and_rejects_key_reuse(pg, session_factory):
     await _create_debt(pg, session_factory)
     key = uuid.uuid4()
-    async with make_settlement_client(session_factory, B) as client:
-        first = await client.post(
-            f"/api/groups/{GROUP}/settlements", json=_settlement_payload(key=key)
-        )
-        replay = await client.post(
-            f"/api/groups/{GROUP}/settlements", json=_settlement_payload(key=key)
-        )
-        mismatch = await client.post(
-            f"/api/groups/{GROUP}/settlements",
-            json=_settlement_payload(amount="9.00", key=key),
-        )
+    first = await _report(session_factory, _settlement_payload(key=key))
+    replay = await _report(session_factory, _settlement_payload(key=key))
+    mismatch = await _report(session_factory, _settlement_payload(amount="9.00", key=key))
+    confirmed = await _settle(session_factory, _settlement_payload(key=key))
 
     assert first.status_code == replay.status_code == 200
     assert first.json() == replay.json()
     assert mismatch.status_code == 409
+    assert confirmed.status_code == 200, confirmed.text
     assert await pg.fetchval("select count(*) from public.settlement") == 1
     assert sum((await _balances(pg)).values(), Decimal("0.00")) == Decimal("0.00")
 
@@ -620,11 +649,7 @@ async def test_concurrent_full_settlement_cannot_overpay(pg, session_factory):
     await _create_debt(pg, session_factory)
 
     async def settle():
-        async with make_settlement_client(session_factory, B) as client:
-            return await client.post(
-                f"/api/groups/{GROUP}/settlements",
-                json=_settlement_payload(),
-            )
+        return await _settle(session_factory, _settlement_payload())
 
     first, second = await __import__("asyncio").gather(settle(), settle())
     assert sorted([first.status_code, second.status_code]) == [200, 409]
@@ -636,11 +661,7 @@ async def test_concurrent_expense_and_settlement_share_group_lock(pg, session_fa
     await _create_debt(pg, session_factory)
 
     async def settle():
-        async with make_settlement_client(session_factory, B) as client:
-            return await client.post(
-                f"/api/groups/{GROUP}/settlements",
-                json=_settlement_payload(),
-            )
+        return await _settle(session_factory, _settlement_payload())
 
     async def create_expense():
         async with make_expense_client(session_factory, A) as client:
@@ -672,7 +693,7 @@ async def test_settlement_insert_failure_rolls_back_balances_and_debts(pg, sessi
 
     async with make_settlement_client(session_factory, B, raise_app_exceptions=False) as client:
         response = await client.post(
-            f"/api/groups/{GROUP}/settlements", json=_settlement_payload()
+            f"/api/groups/{GROUP}/payment-reports", json=_settlement_payload()
         )
 
     assert response.status_code == 500
@@ -696,10 +717,7 @@ async def test_settlement_followed_by_new_expense_and_legacy_paid_history(pg, se
         )
     assert created.status_code == 200, created.text
 
-    async with make_settlement_client(session_factory, B) as client:
-        settled = await client.post(
-            f"/api/groups/{GROUP}/settlements", json=_settlement_payload(amount="5.00")
-        )
+    settled = await _settle(session_factory, _settlement_payload(amount="5.00"))
     assert settled.status_code == 200, settled.text
     assert await pg.fetchval("select count(*) from public.debt where is_paid = true and amount = 5.00") == 1
     assert await pg.fetchval("select count(*) from public.settlement") == 1

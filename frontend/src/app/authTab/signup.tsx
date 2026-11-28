@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Alert, ScrollView, StyleSheet, Image, View } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../../services/supabase";
-import { getAuthRedirectUrl } from "../../services/auth";
+import { getAuthRedirectUrl, signInWithGoogle } from "../../services/auth";
 import { ensureUserProfile } from "../../services/user";
 import { Colors } from "../../constants/colors";
 
@@ -50,7 +50,7 @@ export default function SignupScreen() {
             full_name: name.trim(),
             username: usernameTrim,
           },
-          emailRedirectTo: getAuthRedirectUrl("auth/callback"),
+          emailRedirectTo: getAuthRedirectUrl("confirm"),
         },
       });
 
@@ -71,7 +71,7 @@ export default function SignupScreen() {
         }
         router.replace("/appTab/groupTab");
       } else {
-        Alert.alert("Check your email", "Your account has been created. Please confirm your email, then log in.");
+        Alert.alert("Check your email", "Open the confirmation link on this device, then sign in.");
         router.replace("/authTab/login");
       }
     } catch (error) {
@@ -85,11 +85,19 @@ export default function SignupScreen() {
     router.replace("/authTab/login");
   };
 
-  const handleGoogleSignUp = () => {
-    Alert.alert(
-      "Chưa hỗ trợ",
-      "Google Sign-Up chưa sẵn sàng trên bản dev. Vui lòng dùng email và mật khẩu.",
-    );
+  const handleGoogleSignUp = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const result = await signInWithGoogle();
+      if (!result.ok) {
+        if (result.code !== "cancelled") Alert.alert("Google Sign-In", result.message);
+      } else if (!result.pendingRedirect) {
+        await ensureUserProfile(result.actor).catch(() => {});
+        const { data } = await supabase.auth.getSession();
+        if (result.actor && data.session?.user.id === result.actor) router.replace("/appTab/groupTab");
+      }
+    } finally { setSubmitting(false); }
   };
 
   return (
@@ -149,7 +157,7 @@ export default function SignupScreen() {
           disabled={submitting}
         />
 
-        <GoogleAuthButton onPress={handleGoogleSignUp} />
+        <GoogleAuthButton onPress={handleGoogleSignUp} disabled={submitting} />
 
         <AuthFooter
           question="Already have an account?"

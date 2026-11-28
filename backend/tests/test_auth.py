@@ -178,6 +178,21 @@ def test_unauthenticated_receipt_request_rejected_before_signing(
     ai_mock.assert_not_called()
 
 
+def test_archived_receipt_draft_rejected_before_signing(receipts_client, patch_supabase, monkeypatch):
+    from fastapi import HTTPException
+
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "is_receipt_attached", AsyncMock(return_value=False))
+    monkeypatch.setattr(receipts, "require_group_open", AsyncMock(side_effect=HTTPException(409, "Archived")))
+    signer = Mock()
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer)
+    suffix = f"group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}"
+    assert receipts_client.get(f"/api/receipts/signed-url?{suffix}&draft=true", headers=AUTH_HEADERS).status_code == 409
+    assert receipts_client.post(f"/api/receipts/?{suffix}&include_date=true", headers=AUTH_HEADERS).status_code == 409
+    signer.assert_not_called()
+
+
 def test_authenticated_receipt_request_reaches_ai(
     receipts_client, patch_supabase, monkeypatch
 ):
@@ -271,6 +286,22 @@ def test_signed_url_rejects_unbound_receipt(
 
     assert response.status_code == 404
     signer_mock.assert_not_called()
+
+
+def test_draft_signed_url_requires_the_authenticated_object_owner(
+    receipts_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "is_receipt_attached", AsyncMock(return_value=False))
+    signer = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer)
+    url = f"/api/receipts/signed-url?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}&draft=true"
+
+    assert receipts_client.get(url, headers=AUTH_HEADERS).status_code == 200
+    assert signer.call_args.kwargs.get("owner_id") is not None
+    signer.side_effect = receipts.HTTPException(status_code=403, detail="Another owner")
+    assert receipts_client.get(url, headers=AUTH_HEADERS).status_code == 403
 
 
 def test_receipt_request_rejects_non_member(
@@ -470,3 +501,47 @@ def test_expenses_router_is_mounted_in_main_app():
     paths = [getattr(route, "path", "") for route in main_app.routes]
 
     assert any(path.startswith("/api/expenses") for path in paths)
+
+
+def _patch_structured_receipt_dependencies(monkeypatch, patch_supabase, analyzer):
+    import requests
+
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "require_group_open", AsyncMock())
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", Mock(return_value=SIGNED_RECEIPT_URL))
+    monkeypatch.setattr(receipts, "analyze_receipt_v1", analyzer)
+    return f"/api/receipts/?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}&version=1"
+
+
+def test_structured_receipt_endpoint_uses_versioned_analyzer(receipts_client, patch_supabase, monkeypatch):
+    from app.schemas.receipt import ReceiptExtraction
+
+    suggestion = ReceiptExtraction.model_validate({
+        "version": 1, "merchant": "Cafe", "location": None, "occurred_on": "2025-02-03",
+        "date_status": "known", "currency": "USD",
+        "items": [{"name": "Coffee", "quantity": 1, "unit_price": "3.00", "line_total": "3.00", "discount": None}],
+        "subtotal": "3.00", "tax": "0.00", "tip": "0.00", "fees": None, "discount": None,
+        "grand_total": "3.00", "warnings": [],
+    })
+    analyzer = Mock(return_value=suggestion)
+    url = _patch_structured_receipt_dependencies(monkeypatch, patch_supabase, analyzer)
+    response = receipts_client.post(url, headers=AUTH_HEADERS)
+    assert response.status_code == 200
+    assert response.json()["version"] == 1
+    analyzer.assert_called_once_with(SIGNED_RECEIPT_URL)
+
+
+@pytest.mark.parametrize("failure,status", [("timeout", 504), ("malformed", 502)])
+def test_structured_receipt_failures_are_actionable(receipts_client, patch_supabase, monkeypatch, failure, status):
+    import requests
+
+    def fail(url):
+        if failure == "timeout":
+            raise requests.Timeout("slow provider")
+        raise ValueError("unexpected provider response")
+
+    url = _patch_structured_receipt_dependencies(monkeypatch, patch_supabase, fail)
+    response = receipts_client.post(url, headers=AUTH_HEADERS)
+    assert response.status_code == status
+    assert "manually" in response.json()["detail"]

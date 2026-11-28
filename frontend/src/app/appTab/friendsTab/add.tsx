@@ -9,18 +9,27 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { router } from "expo-router";
+import { randomUUID } from "expo-crypto";
 import { Colors } from "../../../constants/colors";
 import CustomButton from "../../../components/appTab/Button_friendsTab_add";
-import { supabase } from "@/services/supabase";
 import { searchUsers, UserSearchResult } from "@/services/api";
-import { postFriendRequest } from "@/services/friend";
+import { sendFriendRequest } from "@/services/friend";
+import { useReviewActor } from "@/services/reviewStore";
 
 type ResultUI = UserSearchResult & {
   sending?: boolean;
 };
 
+function requestLabel(status: UserSearchResult["status"]) {
+  if (status === "friend") return { type: "Friends" as const, label: "Friends", enabled: false };
+  if (status === "pending_outgoing" || status === "requested") return { type: "Sent" as const, label: "Sent", enabled: false };
+  if (status === "pending_incoming") return { type: "Add" as const, label: "Review request", enabled: true };
+  return { type: "Add" as const, label: "Add", enabled: true };
+}
+
 export default function AddFriendScreen() {
-  const [userId, setUserId] = useState<string | null>(null);
+  const userId = useReviewActor();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [results, setResults] = useState<ResultUI[]>([]);
@@ -28,12 +37,6 @@ export default function AddFriendScreen() {
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const searchSeq = useRef(0);
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      setUserId(data.user?.id ?? null);
-    });
-  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query.trim()), 400);
@@ -74,14 +77,19 @@ export default function AddFriendScreen() {
 
   const handleAdd = async (item: ResultUI) => {
     if (!userId) return;
+    if (item.status === "pending_incoming") {
+      router.push("/appTab/friendsTab/requests");
+      return;
+    }
+    if (!requestLabel(item.status).enabled) return;
     setResults((prev) =>
       prev.map((r) => (r.id === item.id ? { ...r, sending: true } : r)),
     );
     try {
-      await postFriendRequest(userId, item.id);
+      await sendFriendRequest(item.id, userId, randomUUID());
       setResults((prev) =>
         prev.map((r) =>
-          r.id === item.id ? { ...r, status: "requested", sending: false } : r,
+          r.id === item.id ? { ...r, status: "pending_outgoing", sending: false } : r,
         ),
       );
     } catch (e: any) {
@@ -93,18 +101,13 @@ export default function AddFriendScreen() {
   };
 
   const renderButton = (item: ResultUI) => {
-    const type =
-      item.status === "friend"
-        ? "Friends"
-        : item.status === "requested"
-        ? "Sent"
-        : "Add";
-
+    const { type, label, enabled } = requestLabel(item.status);
     return (
       <CustomButton
         type={type}
-        disabled={type !== "Add" || !!item.sending}
-        onPress={() => handleAdd(item)}
+        title={label}
+        disabled={!enabled || !!item.sending}
+        onPress={() => void handleAdd(item)}
       />
     );
   };

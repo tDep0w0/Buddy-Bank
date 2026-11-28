@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Image, Text, View } from "react-native";
 import { Colors } from "@/constants/colors";
-import { useLocalSearchParams } from "expo-router";
+import { useRouteReviewDraft } from "@/services/reviewStore";
 import { getReceiptSignedUrl } from "@/services/receipt";
 
 export default function ViewReceiptScreen() {
-  const { receiptPath, groupId } = useLocalSearchParams<{
-    receiptPath?: string;
-    groupId?: string;
-  }>();
+  const { id, draft } = useRouteReviewDraft();
+  if (!draft?.receiptPath) return <View style={styles.center}><Text style={styles.placeholder}>No receipt image available.</Text></View>;
+  return <ReceiptPreview key={id} receiptPath={draft.receiptPath} groupId={draft.scope.groupId} />;
+}
+
+function ReceiptPreview({ receiptPath, groupId }: { receiptPath: string; groupId: string }) {
   const [signedUrl, setSignedUrl] = useState("");
   const [error, setError] = useState("");
 
@@ -19,7 +21,7 @@ export default function ViewReceiptScreen() {
       return;
     }
     setError("");
-    getReceiptSignedUrl(receiptPath, groupId)
+    getReceiptSignedUrl(receiptPath, groupId, true)
       .then((url) => {
         if (active) setSignedUrl(url);
       })

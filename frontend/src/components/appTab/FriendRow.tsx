@@ -1,63 +1,49 @@
-import { View, Text, StyleSheet } from "react-native";
-import { Colors } from "../../constants/colors";
+import { useState } from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Colors } from "@/constants/colors";
+import type { FriendFinancialSummary } from "@/services/friend";
 
-export default function FriendRow({ friend }: any) {
-  let statusText = "";
-  let statusColor = "white";
+type Amounts = Pick<FriendFinancialSummary, "you_owe" | "owed_to_you">;
 
-  if (friend.status === "Owes you") {
-    statusText = `Owes you $${friend.amount}`;
-    statusColor = Colors.primary;
-  } else if (friend.status === "You owe") {
-    statusText = `You owe $${friend.amount}`;
-    statusColor = Colors.red;
-  }
+function BalanceLines({ you_owe, owed_to_you }: Amounts) {
+  const hasPayable = !/^0(?:\.0+)?$/.test(you_owe);
+  const hasReceivable = !/^0(?:\.0+)?$/.test(owed_to_you);
+  return <>
+    {hasPayable ? <Text style={styles.payable}>You owe ${you_owe}</Text> : null}
+    {hasReceivable ? <Text style={styles.receivable}>You are owed ${owed_to_you}</Text> : null}
+    {!hasPayable && !hasReceivable ? <Text style={styles.muted}>Settled up</Text> : null}
+  </>;
+}
 
-  return (
-    <View style={styles.card}>
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText}>
-          {friend.name.charAt(0)}
-        </Text>
-      </View>
-
-      <View style={{ flex: 1 }}>
-        <Text style={styles.name}>{friend.name}</Text>
-        {statusText !== "" && (
-          <Text style={{ color: statusColor }}>{statusText}</Text>
-        )}
-      </View>
-    </View>
-  );
+export default function FriendRow({ friend, onPress }: { friend: FriendFinancialSummary; onPress?: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const name = friend.realname.trim() || friend.username;
+  const uri = friend.image_url?.startsWith("https://") ? friend.image_url : null;
+  return <View style={styles.card}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s details`} onPress={onPress} style={styles.row}>
+      {uri ? <Image source={{ uri }} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text></View>}
+      <View style={styles.info}><Text style={styles.name}>{name}</Text><BalanceLines {...friend} /></View>
+      <Text style={styles.receivable}>Details</Text>
+    </Pressable>
+    {friend.groups.length > 0 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)} style={styles.disclosure}>
+      <Text style={styles.receivable}>{expanded ? "Hide group breakdown" : "Show group breakdown"}</Text>
+    </Pressable> : <Text style={[styles.muted, styles.disclosure]}>No shared groups</Text>}
+    {expanded ? friend.groups.map((group) => <View key={group.id} style={styles.group}>
+      <Text style={styles.name}>{group.name}</Text><BalanceLines {...group} />
+    </View>) : null}
+  </View>;
 }
 
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: Colors.surface,
-    padding: 14,
-    borderRadius: 14,
-    marginBottom: 12,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 21,
-    backgroundColor: Colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-    marginLeft: 4,
-  },
-  avatarText: {
-    color: "white",
-    fontWeight: "700",
-  },
-  name: {
-    color: "white",
-    fontSize: 16,
-    fontWeight: "600",
-    paddingBottom: 2,
-  },
+  card: { backgroundColor: Colors.surface, borderRadius: 14, padding: 14, marginBottom: 12 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  info: { flex: 1 },
+  name: { color: "white", fontSize: 16, fontWeight: "600" },
+  avatarText: { color: Colors.background, fontSize: 18, fontWeight: "700" },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: Colors.primary, alignItems: "center", justifyContent: "center" },
+  payable: { color: "#ff8f8f" },
+  receivable: { color: Colors.primary },
+  muted: { color: Colors.textGray },
+  disclosure: { marginLeft: 56, paddingVertical: 12 },
+  group: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: Colors.border },
 });

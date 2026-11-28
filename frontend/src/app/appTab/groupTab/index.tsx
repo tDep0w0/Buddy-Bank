@@ -1,6 +1,6 @@
 // app/appTab/groupTab/index.tsx
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, TextInput, StyleSheet, ActivityIndicator, Alert } from "react-native";
+import React, { useCallback, useRef, useState } from "react";
+import { View, Text, TextInput, StyleSheet, ActivityIndicator, Pressable } from "react-native";
 import { Colors } from "../../../constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -9,111 +9,78 @@ import { router } from "expo-router";
 import AddGroupsButton from "@/components/appTab/AddGroupsButton";
 import GroupScreenExpanButton from "@/components/appTab/GroupScreenExpandButton";
 
-import { supabase } from '@/services/supabase';
 import { getGroups } from "@/services/group";
+import { createLatestRequest } from "@/services/latestRequest";
+import { useReviewActor } from "@/services/reviewStore";
+import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 
 type GroupListItem = {
   id: string;
   name: string;
   status: "You are owed" | "You owe" | "Settled up";
-  amount?: number;
+  amount?: string;
   type: "group";
   image_url?: string | null;
+  archived_at: string | null;
 };
 
 export default function GroupTab() {
-  const [userId, setUserId] = useState<string | null>(null);
+  const actor = useReviewActor();
+  if (!actor) return <View style={styles.container}><Pressable onPress={() => router.replace("/authTab/login")}><Text style={styles.retry}>Sign in to view groups</Text></Pressable></View>;
+  return <GroupList key={actor} userId={actor} />;
+}
+
+function GroupList({ userId }: { userId: string }) {
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState(""); 
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const hasLoadedRef = useRef(false);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
+  const [error, setError] = useState("");
+  const [archived, setArchived] = useState(false);
+  const latest = useRef(createLatestRequest()).current;
 
-  // Lấy UID khi mount
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const { data, error } = await supabase.auth.getUser();
-      if (error) {
-        Alert.alert("Error", error.message);
-        setLoading(false);
-        return;
-      }
-
-      if (!mounted) return;
-
-      const uid = data.user?.id ?? null;
-      setUserId(uid);
-
-      if (!uid) {
-        // If not logged in (no session), redirect to login (or let the global listener handle it)
-        router.replace("/authTab/login");
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  // Debounce search input -> query
-  useEffect(() => {
-    const t = setTimeout(() => setQuery(search.trim()), 300);
-    return () => clearTimeout(t);
-  }, [search]);
-
-  const mapToUi = useCallback((rows: { id: string; name: string; image_url?: string | null; balance: number }[]): GroupListItem[] => {
+  const mapToUi = useCallback((rows: Awaited<ReturnType<typeof getGroups>>): GroupListItem[] => {
     return rows.map((r) => {
-      if (r.balance > 0) {
-        return { id: r.id, name: r.name, image_url: r.image_url ?? null, status: "You are owed", amount: r.balance, type: "group" };
-      }
-      if (r.balance < 0) {
-        return { id: r.id, name: r.name, image_url: r.image_url ?? null, status: "You owe", amount: Math.abs(r.balance), type: "group" };
-      }
-      return { id: r.id, name: r.name, image_url: r.image_url ?? null, status: "Settled up", type: "group" };
+      const cents = parseStoredMoneyToCents(String(r.balance));
+      return { ...r, status: cents > 0 ? "You are owed" : cents < 0 ? "You owe" : "Settled up", amount: formatCents(Math.abs(cents)), type: "group" };
     });
   }, []);
 
-  const fetchGroups = useCallback(async (opts?: { silent?: boolean }) => {
+  const fetchGroups = useCallback(async (pull = false) => {
     if (!userId) return;
+    const isLatest = latest.start();
+    setError("");
+    setLoading(!hasLoadedRef.current && !pull);
+    setUpdating(hasLoadedRef.current && !pull);
+    setRefreshing(pull);
     try {
-      if (opts?.silent) setUpdating(true);
-      else setLoading(true);
-      const rows = await getGroups(userId, query);
-      //Rows have the format: { id, name, image_url, balance }
+      const rows = await getGroups(userId, search);
+      if (!isLatest()) return;
+      hasLoadedRef.current = true;
       setGroups(mapToUi(rows));
-    } catch (e: any) {
-      Alert.alert("Không thể tải nhóm", e?.message ?? "Đã xảy ra lỗi.");
+    } catch {
+      if (isLatest()) setError("Unable to load groups. Check your connection and try again.");
     } finally {
-      if (opts?.silent) setUpdating(false);
-      else setLoading(false);
+      if (isLatest()) {
+        setLoading(false);
+        setUpdating(false);
+        setRefreshing(false);
+      }
     }
-  }, [userId, query, mapToUi]);
+  }, [userId, search, mapToUi, latest]);
 
   // One loader for initial mount, query changes and refocus. Keeping the
   // existing rows visible on silent refreshes avoids the list flicker.
   useFocusEffect(
     useCallback(() => {
       if (!userId) return;
-      fetchGroups({ silent: hasLoadedRef.current });
-      hasLoadedRef.current = true;
-    }, [userId, fetchGroups])
+      const timer = setTimeout(() => void fetchGroups(), search ? 300 : 0);
+      return () => { clearTimeout(timer); latest.invalidate(); };
+    }, [userId, search, fetchGroups, latest])
   );
-
-  // Pull to refresh
-  const onRefresh = useCallback(async () => {
-    if (!userId) return;
-    try {
-      setRefreshing(true);
-      const rows = await getGroups(userId, query);
-      setGroups(mapToUi(rows));
-    } catch (e: any) {
-      Alert.alert("Cannot load group", e?.message ?? "An error has occurred.");
-    } finally {
-      setRefreshing(false);
-    }
-  }, [userId, query, mapToUi]);
+  const shown = groups.filter((group) => !!group.archived_at === archived);
 
   return (
     <View style={styles.container}>
@@ -129,21 +96,37 @@ export default function GroupTab() {
           placeholderTextColor={Colors.textGray}
           style={styles.search}
           value={search}
-          onChangeText={setSearch}
+          onChangeText={(text) => {
+            if (text === search) return;
+            latest.invalidate();
+            setSearch(text);
+            setUpdating(hasLoadedRef.current);
+            setRefreshing(false);
+          }}
           returnKeyType="search"
         />
       </View>
       <View style={styles.separatorLine} />
+      <View style={styles.actions}>
+        {[false, true].map((value) => <Pressable key={String(value)} accessibilityRole="button"
+          accessibilityState={{ selected: archived === value }} onPress={() => setArchived(value)}>
+          <Text style={archived === value ? styles.retry : styles.updating}>{value ? "Archived" : "Active"}</Text>
+        </Pressable>)}
+        <Pressable onPress={() => router.push("/otherTab/groupInvitations")}><Text style={styles.retry}>Invitations</Text></Pressable>
+      </View>
 
       {loading ? (
         <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 16 }} />
       ) : (
         <>
           {updating ? <Text style={styles.updating}>Updating…</Text> : null}
+          {error ? <Text accessibilityRole="alert" style={styles.updating}>{error}</Text> : null}
+          {error && userId ? <Pressable onPress={() => void fetchGroups()}><Text style={styles.retry}>Retry</Text></Pressable> : null}
+          {!error && !updating && !shown.length ? <Text style={styles.updating}>{search.trim() ? "No matching groups." : archived ? "No archived groups." : "No active groups."}</Text> : null}
           <GroupScreenExpanButton
-            groups={groups}
+            groups={shown}
             refreshing={refreshing}
-            onRefresh={onRefresh}
+            onRefresh={() => fetchGroups(true)}
           />
         </>
       )}
@@ -182,4 +165,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginBottom: 6,
   },
+  retry: { color: Colors.primary, paddingVertical: 8 },
+  actions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
 });

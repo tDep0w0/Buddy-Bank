@@ -1,81 +1,54 @@
 import React, { useState } from "react";
+import { isSupportedReceiptType, prepareReceiptImage } from "@/services/receiptImage";
 import {
-  Pressable,
-  Text,
-  StyleSheet,
-  View,
   ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import ImagePickerModal from "../PhotoPickerModal";
-import { useRouter } from "expo-router";
 
 interface ScanReceiptButtonProps {
-  receiptUrl?: string;
-  onChangeReceipt: (localUri: string) => void;
+  onChangeReceipt: (localUri: string, preparedUri: string) => void;
+  onAttachWithoutAi?: (localUri: string) => void;
   loading?: boolean;
-
-  amount?: number | string | null;
-  desc?: string;
-  date?: Date;
-  paidById?: string;
+  disabled?: boolean;
+  replacing?: boolean;
 }
 
 export default function ScanReceiptButton({
-  receiptUrl,
   onChangeReceipt,
   loading = false,
-  amount,
-  desc,
-  date,
-  paidById,
+  disabled = false,
+  replacing = false,
+  onAttachWithoutAi,
 }: ScanReceiptButtonProps) {
   const [modalVisible, setModalVisible] = useState(false);
-  const router = useRouter();
-
-  const hasImage = !!receiptUrl && !loading;
-  const buttonLabel = loading
-    ? "Analyzing..."
-    : hasImage
-      ? "View Item"
-      : "Scan Receipt";
-
-  const handlePress = () => {
-    if (loading) return;
-
-    if (!hasImage) {
-      setModalVisible(true);
-      return;
-    }
-
-    // reviewStore is already populated by parent – just navigate
-    router.push({
-      pathname: "/otherTab/review-item",
-      params: {
-        amount: String(amount ?? 0),
-        desc: desc ?? "",
-        date: (date ?? new Date()).toISOString(),
-        paidById: paidById ?? "",
-      },
-    });
-  };
+  const blocked = loading || disabled;
+  const buttonLabel = loading ? "Analyzing…" : replacing ? "Scan Another Photo" : "Scan Receipt";
 
   return (
     <View>
       <Pressable
-        onPress={handlePress}
+        accessibilityRole="button"
+        disabled={blocked}
+        onPress={() => setModalVisible(true)}
         style={({ pressed }) => [
           styles.btn,
-          loading && styles.btnDisabled,
-          { opacity: pressed && !loading ? 0.9 : 1 },
+          blocked && styles.btnDisabled,
+          pressed && !blocked && { opacity: 0.9 },
         ]}
       >
         {loading ? (
           <ActivityIndicator size="small" color={Colors.background} />
         ) : (
           <Ionicons
-            name={hasImage ? "eye-outline" : "scan-outline"}
+            name="scan-outline"
             size={20}
             color={Colors.background}
           />
@@ -83,14 +56,31 @@ export default function ScanReceiptButton({
         <Text style={styles.text}>{buttonLabel}</Text>
       </Pressable>
 
+      {onAttachWithoutAi ? <Pressable accessibilityRole="button" disabled={blocked} onPress={async () => {
+        try {
+          const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, quality: 0.8 });
+          if (!result.canceled && result.assets?.[0]) {
+            const prepared = await prepareReceiptImage(result.assets[0].uri);
+            if (result.assets[0].mimeType && !isSupportedReceiptType(result.assets[0].mimeType)) throw new Error("Use a JPEG, PNG, WebP, HEIC or HEIF receipt.");
+            onAttachWithoutAi(prepared.uri);
+          }
+        } catch (error) { Alert.alert("Receipt image", error instanceof Error ? error.message : "Unable to prepare this image."); }
+      }}><Text style={styles.text}>Attach receipt (no AI)</Text></Pressable> : null}
+
       <ImagePickerModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
         onPick={(avatar) => {
-          if (avatar.type === "photo") {
-            onChangeReceipt(avatar.uri);
-          }
           setModalVisible(false);
+          if (avatar.type !== "photo") return;
+          void (async () => {
+            try {
+              const prepared = await prepareReceiptImage(avatar.uri);
+              onChangeReceipt(avatar.uri, prepared.uri);
+            } catch (error) {
+              Alert.alert("Receipt image", error instanceof Error ? error.message : "Unable to prepare this image.");
+            }
+          })();
         }}
       />
     </View>
@@ -104,7 +94,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexDirection: "row",
     paddingVertical: 18,
-    paddingHorizontal: 120,
+    paddingHorizontal: 16,
     borderRadius: 12,
   },
   btnDisabled: {

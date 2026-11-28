@@ -5,9 +5,10 @@ import { Colors } from '@/constants/colors';
 type Props = {
   value: string;
   onAmountChange: (v: string) => void;
+  editable?: boolean;
 };
 
-export const AmountHeader: React.FC<Props> = ({ value, onAmountChange }) => {
+export const AmountHeader: React.FC<Props> = ({ value, onAmountChange, editable = true }) => {
   return (
     <View style={styles.container}>
       <Text style={styles.label}>TOTAL BILL</Text>
@@ -15,11 +16,11 @@ export const AmountHeader: React.FC<Props> = ({ value, onAmountChange }) => {
         <Text style={styles.currency}>$</Text>
         <TextInput
           value={value}
+          editable={editable}
           onChangeText={(t) => {
             const normalized = t.replace(',', '.'); 
             onAmountChange(normalized);
           }}
-          onBlur={() => onAmountChange(value.trim())}
           keyboardType="decimal-pad"
           placeholder="0.00"
           placeholderTextColor={Colors.textGray}

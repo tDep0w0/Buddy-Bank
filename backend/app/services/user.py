@@ -4,6 +4,10 @@ import re
 import uuid
 from typing import Any
 
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import supabase
 
 AVATARS_BUCKET = "avatars"
@@ -53,26 +57,31 @@ async def search_user(user_id: str, q: str, table: str = "user"):
 
     requests = (
         supabase.table("friend_request")
-        .select("sender_id, receiver_id")
+        .select("sender_id, receiver_id, status")
         .or_(f"sender_id.eq.{user_id},receiver_id.eq.{user_id}")
+        .eq("status", "pending")
         .execute()
         .data
         or []
     )
 
-    requested_ids = set()
+    outgoing_ids: set[str] = set()
+    incoming_ids: set[str] = set()
     for r in requests:
-        requested_ids.add(r["sender_id"])
-        requested_ids.add(r["receiver_id"])
-    requested_ids.discard(user_id)
+        if r["sender_id"] == user_id:
+            outgoing_ids.add(r["receiver_id"])
+        elif r["receiver_id"] == user_id:
+            incoming_ids.add(r["sender_id"])
 
     for user in users:
         uid = user["id"]
 
         if uid in friend_ids:
             user["status"] = "friend"
-        elif uid in requested_ids:
-            user["status"] = "requested"
+        elif uid in outgoing_ids:
+            user["status"] = "pending_outgoing"
+        elif uid in incoming_ids:
+            user["status"] = "pending_incoming"
         else:
             user["status"] = "normal"
 
@@ -87,57 +96,79 @@ def _name_from_email(email: str | None) -> str:
     return base
 
 
+class UsernameConflict(Exception):
+    pass
+
+
 async def upsert_profile(
     user_id: uuid.UUID,
     email: str | None,
     payload: dict[str, Any],
+    db: AsyncSession,
+    *,
+    bootstrap: bool = False,
 ) -> dict[str, Any]:
-    """Create or update the caller's profile using the service-role client.
-
-    Live RLS on ``public.user`` only grants SELECT, so the client cannot insert
-    a missing row itself. The identity still comes from the verified token,
-    never from the request body.
-    """
-
-    uid = str(user_id)
-    existing_rows = (
-        supabase.table("user")
-        .select("id, username, realname, image_url")
-        .eq("id", uid)
-        .execute()
-        .data
-        or []
-    )
-    existing = existing_rows[0] if existing_rows else {}
+    """Claim an exact username using the unique constraint, never a precheck."""
+    fields = ("username", "realname", "image_url")
+    changes = [field for field in fields if field in payload and (field == "image_url" or payload[field] is not None)]
+    columns = "id, username, realname, image_url"
+    read = text(f'SELECT {columns} FROM public."user" WHERE id = :id')
     fallback = _name_from_email(email)
-
-    username = payload.get("username", existing.get("username") or fallback)
-    if "username" in payload or not existing:
-        conflicts = (
-            supabase.table("user")
-            .select("id")
-            .eq("username", username)
-            .execute()
-            .data
-            or []
-        )
-        if any(str(row["id"]) != uid for row in conflicts):
-            username = f"{username}_{uid.replace('-', '')[:8]}"[:24]
-
+    explicit = payload.get("username")
     values = {
-        "id": uid,
-        "username": username,
-        "realname": payload.get("realname")
-        or existing.get("realname")
-        or email
-        or fallback,
-        "image_url": (
-            payload["image_url"] if "image_url" in payload else existing.get("image_url")
-        ),
+        "id": user_id,
+        "realname": payload.get("realname") or (email or fallback)[:80],
+        "image_url": payload.get("image_url"),
     }
+    # Null update fields leave the existing name/username intact. `image_url`
+    # is nullable so the caller may explicitly clear the avatar.
+    if bootstrap or not changes:
+        existing = (await db.execute(read, values)).mappings().first()
+        if existing:
+            return dict(existing)
+    elif "username" not in changes:
+        assignments = ", ".join(f"{field} = :{field}" for field in changes)
+        existing = (await db.execute(text(
+            f'UPDATE public."user" SET {assignments} WHERE id = :id RETURNING {columns}'
+        ), values)).mappings().first()
+        if existing:
+            return dict(existing)
 
-    result = supabase.table("user").upsert(values, on_conflict="id").execute()
-    return (result.data or [values])[0]
+    if explicit is not None and not bootstrap:
+        assignments = ", ".join(f"{field} = excluded.{field}" for field in changes)
+        on_conflict = f"ON CONFLICT (id) DO UPDATE SET {assignments}"
+    else:
+        on_conflict = "ON CONFLICT DO NOTHING"
+
+    # Use a stable readable suffix, then fresh suffixes if already occupied.
+    # The UUID segment is kept intact even when an email prefix is long.
+    candidates = [explicit] if explicit is not None else [
+        f"{fallback[:11]}_{suffix}" for suffix in (user_id.hex[:12], *(uuid.uuid4().hex[:12] for _ in range(4)))
+    ]
+    for username in candidates:
+        values["username"] = username
+        try:
+            row = (await db.execute(text(
+                f'INSERT INTO public."user" ({columns}) VALUES (:id, :username, :realname, :image_url) '
+                f'{on_conflict} RETURNING {columns}'
+            ), values)).mappings().first()
+        except IntegrityError as exc:
+            if explicit is not None and getattr(exc.orig, "sqlstate", None) == "23505":
+                raise UsernameConflict from exc
+            raise
+        if row:
+            return dict(row)
+        # Another request may have inserted this identity while we waited.
+        if not bootstrap and changes:
+            assignments = ", ".join(f"{field} = :{field}" for field in changes)
+            found = (await db.execute(text(
+                f'UPDATE public."user" SET {assignments} WHERE id = :id RETURNING {columns}'
+            ), values)).mappings().first()
+        else:
+            found = (await db.execute(read, values)).mappings().first()
+        if found:
+            return dict(found)
+    raise UsernameConflict
 
 
 def ensure_avatars_bucket() -> None:

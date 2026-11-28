@@ -10,9 +10,11 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     Computed,
+    Date,
     DateTime,
     Double,
     Enum,
+    ForeignKey,
     ForeignKeyConstraint,
     Index,
     Numeric,
@@ -189,6 +191,8 @@ class Group(Base):
         DateTime(True), nullable=False, server_default=text("now()")
     )
     image_url: Mapped[Optional[str]] = mapped_column(Text)
+    direct_pair_low: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    direct_pair_high: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
 
     def __init__(
         self,
@@ -197,9 +201,13 @@ class Group(Base):
         image_url: Optional[str] = None,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
+        direct_pair_low: Optional[uuid.UUID] = None,
+        direct_pair_high: Optional[uuid.UUID] = None,
     ) -> None:
         self.name = name
         self.image_url = image_url
+        self.direct_pair_low = direct_pair_low
+        self.direct_pair_high = direct_pair_high
         if id is not None:
             self.id = id if isinstance(id, uuid.UUID) else uuid.UUID(id)
         if created_at is not None:
@@ -498,10 +506,85 @@ class Settlement(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'applied_legacy'")
+    )
+    financial_effect_applied: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    payment_method: Mapped[Optional[str]] = mapped_column(Text)
+    note: Mapped[Optional[str]] = mapped_column(Text)
+    occurred_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    confirmed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+    confirmed_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    disputed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+    disputed_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    cancelled_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+    cancelled_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    reversal_correction_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+
+
+class SettlementCorrection(Base):
+    __tablename__ = "settlement_correction"
+    __table_args__ = (
+        PrimaryKeyConstraint("id", name="settlement_correction_pkey"),
+        ForeignKeyConstraint(["group_id"], ["group.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["settlement_id"], ["settlement.id"], ondelete="RESTRICT"),
+        UniqueConstraint("settlement_id", "requester_id", "idempotency_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    settlement_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    requester_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    approver_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'pending'")
+    )
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(True), nullable=False, server_default=text("now()")
+    )
+    resolved_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+
+
+class FinancialActivity(Base):
+    __tablename__ = "financial_activity"
+    __table_args__ = (
+        PrimaryKeyConstraint("id", name="financial_activity_pkey"),
+        UniqueConstraint("dedupe_key", name="financial_activity_dedupe_key"),
+        ForeignKeyConstraint(["group_id"], ["group.id"], ondelete="RESTRICT"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    subject_type: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2, asdecimal=True))
+    occurred_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    activity_metadata: Mapped[dict] = mapped_column(
+        "metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    dedupe_key: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(True), nullable=False, server_default=text("now()")
+    )
 
 
 class Expense(Base):
     __tablename__ = "expense"
+    occurred_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    allocation_rule: Mapped[Optional[dict]] = mapped_column(JSONB)
+    receipt_summary: Mapped[Optional[dict]] = mapped_column(JSONB)
+    merchant: Mapped[Optional[str]] = mapped_column(Text)
     __table_args__ = (
         ForeignKeyConstraint(
             ["group_id"],
@@ -560,6 +643,7 @@ class Expense(Base):
         description: Optional[str] = None,
         receipt_image_url: Optional[str] = None,
         created_by: Optional[uuid.UUID | str] = None,
+        occurred_on: Optional[datetime.date] = None,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
@@ -577,6 +661,7 @@ class Expense(Base):
         )
         self.description = description
         self.receipt_image_url = receipt_image_url
+        self.occurred_on = occurred_on
         self.created_by = (
             created_by
             if created_by is None or isinstance(created_by, uuid.UUID)
@@ -598,6 +683,14 @@ class Expense(Base):
     expense_split: Mapped[list["ExpenseSplit"]] = relationship(
         "ExpenseSplit", back_populates="expense"
     )
+    payer_rows: Mapped[list["ExpensePayer"]] = relationship()
+
+
+class ExpensePayer(Base):
+    __tablename__ = "expense_payer"
+    expense_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("expense.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("user.id", ondelete="RESTRICT"), primary_key=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
 
 t_friend = Table(
@@ -633,26 +726,30 @@ class FriendRequest(Base):
         ForeignKeyConstraint(
             ["sender_id"], ["user.id"], name="friend_request_sender_id_fkey"
         ),
-        PrimaryKeyConstraint("sender_id", "receiver_id", name="friend_request_pkey"),
-        Index(
-            "unique_friend_request_pair",
-            "sender_id",
-            "receiver_id",
-            unique=True,
-        ),
+        PrimaryKeyConstraint("id", name="friend_request_pkey"),
     )
 
-    sender_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    sender_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    receiver_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'pending'")
+    )
+    resolved_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+    resolved_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    idempotency_key: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
-    receiver_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
 
     def __init__(
         self,
         *,
         sender_id: uuid.UUID | str,
         receiver_id: uuid.UUID | str,
+        idempotency_key: uuid.UUID | None = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
         self.sender_id = (
@@ -663,6 +760,7 @@ class FriendRequest(Base):
             if isinstance(receiver_id, uuid.UUID)
             else uuid.UUID(receiver_id)
         )
+        self.idempotency_key = idempotency_key
         if created_at is not None:
             self.created_at = created_at
 
@@ -676,6 +774,7 @@ class FriendRequest(Base):
 
 class UserGroup(Base):
     __tablename__ = "user_group"
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     __table_args__ = (
         ForeignKeyConstraint(
             ["group_id"],
@@ -728,6 +827,8 @@ class UserGroup(Base):
 
 class ReceiptItem(Base):
     __tablename__ = "receipt_item"
+    allocation_rule: Mapped[Optional[dict]] = mapped_column(JSONB)
+    line_detail: Mapped[Optional[dict]] = mapped_column(JSONB)
     __table_args__ = (
         ForeignKeyConstraint(
             ["expense_id"],

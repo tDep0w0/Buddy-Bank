@@ -1,0 +1,39 @@
+# Product report — local foundations complete, not release acceptance
+
+## 1–3. Status, feature matrix and architecture
+
+Phases 7–10 are locally **IMPLEMENTED / TESTED** on `feat/product-completion`: the branch is 22 commits ahead of base `101190b476733f10840dcc8a25dcbba58b2d373f` through `646122a14409b08d2745858c943f90aee3d8cc23`. Phase 11 (G01–G06, H01–H18) is **NOT STARTED** until this PR merges. [Feature tracker](FEATURE-TRACKER.md) is the per-ID matrix; [architecture decisions](ARCHITECTURE-DECISIONS.md) separate accepted boundaries from future proposals.
+
+## 4–8. Data, implementation, finance and security
+
+- [Migration plan](DATABASE-MIGRATION-PLAN.md): migrations `001`–`007` and `009`–`018` install fresh in a disposable local PostgreSQL rehearsal (`FRESH_SCHEMA_OK tables=17 constraints=34`). Upgrade rehearsal preserved `$100.00` two-payer expense, two payers, `$10.00` refund, `$70.00` legacy paid debt, zero-sum balances and no fabricated activity (`UPGRADE_PRESERVATION_OK expense=100 payers=2 refunds=1 legacy_paid_debt=70 fabricated_activity=0`). No hosted Supabase schema, storage or ledger write was made.
+- Hosted read-only evidence still shows a `$236.00` discrepancy and a `$70.00` legacy paid debt; neither was changed. Hosted migration, Auth/Storage/RLS/RPC verification and generated types remain BLOCKED pending an approved isolated project.
+- Phase 10 friend lifecycle: actor-verified requests, cancellation/acceptance/decline/removal, friend detail, shared groups, per-group balances, direct two-person expense contexts and an account-scoped badge. [Friendship](../friendship-api-contract.md) and [direct expense](../direct-expense-api-contract.md) contracts record the exact API.
+- Phase 10 payment lifecycle: ordinary payment is a borrower report followed by recipient confirmation under a group lock; the effect applies once. The retired direct-settlement POST returns `410 Gone` and writes nothing. Corrections are append-only full reversals requested by one party and approved/rejected by the other; pending reports are cancelled/disputed, not reversed. Legacy applied settlements remain applied and are never relabeled confirmed. [Settlement](../settlement-api-contract.md), [activity](../financial-activity-api-contract.md) and [lifecycle spec](SETTLEMENT-LIFECYCLE-SPEC.md) record the rules.
+- Decimal/NUMERIC and decimal-string arithmetic remain authoritative server-side; the frontend uses integer cents. Mutations stay atomic, group-locked, actor-verified, membership-scoped, idempotent, revision-safe and append-only where finance history is involved.
+
+## 9–12. Validation, runtime, limitations, and blockers
+
+- Backend: `251 passed, 4 warnings in 32.10s` against disposable PostgreSQL 16; compile check passed.
+- Frontend: fresh `npm ci` succeeded (pre-existing ERESOLVE warnings and `46 vulnerabilities (35 moderate, 11 high)`; no forced dependency changes). `npm run lint`, `npm run typecheck`, `npm test` → `22 passed (22)` files / `125 passed (125)` tests in `567ms`.
+- Mobile tooling: `npx expo install --check` → dependencies up to date; `npx expo-doctor` → 18/18; iOS export → 1390 modules, `entry-05b89ff1e1c825a54d32fe23f8c07f98.hbc` (4.33 MB).
+- GitHub Actions: pending PR at this checkpoint; `.github/workflows/ci.yml` mirrors backend pytest+PostgreSQL, frontend `npm ci`/lint/typecheck/test and gitleaks. Device/Hosted checks are local-only evidence and are not CI claims.
+- BLOCKED: hosted Auth, RLS, PostgREST RPC, Storage, private bucket, generated types, migrations, approved provider extraction; authenticated mobile E2E, multi-device refresh, physical iPhone, real camera/gallery, VoiceOver/real accessibility and reduced-motion/haptic/cache verification.
+- Simulator: Expo Go 54 on the booted iPhone 16 Plus rendered the current iOS bundle from dummy loopback configuration (`iOS Bundled 749ms`, 1514 modules); OCR showed the sign-in screen only. `npx expo start --ios` could not auto-open Simulator because `xcode-select` points away from `/Applications/Xcode.app`, so the URL was opened with `simctl`. No authenticated Phase 10 screen or financial flow was exercised.
+
+## 13–14. Startup and Git
+
+Use [test strategy](TEST-STRATEGY.md) for exact disposable PostgreSQL, backend, iOS and phone commands, and [local demo guide](../local-demo-guide.md) for `.env` and current callback configuration. Do not point acceptance flows at the unmigrated hosted database. Backend `/health` alone does not prove domain readiness.
+
+Branch: `feat/product-completion` (local, PR pending at this checkpoint). Verified base `101190b476733f10840dcc8a25dcbba58b2d373f`; final local HEAD `646122a14409b08d2745858c943f90aee3d8cc23`; 22 commits ahead. No merge is recorded here.
+
+## 15. Manual acceptance to perform on an approved disposable environment
+
+1. Configure provider callbacks, migrate fresh and upgraded schemas, generate DB types, and verify roles and private storage before writes.
+2. Use three disposable accounts. Verify confirmation/login/reset and account switching, connection errors, username conflicts and existing profile preservation.
+3. Compare friend gross totals and group breakdowns in both directions. Exercise search, no matches and rapid query changes.
+4. Create/edit manual and itemized expenses, retry a timed-out create with the same key, test a stale owner edit, and reject unauthorized edits and attachment replacement. Check exact totals, debt, payment reports and historical rows after each action.
+5. Verify that a borrower report does not change balances, that recipient confirmation applies once, that dispute/cancel do not apply, and that correction request/approve/reject reverses exactly once without touching pending reports.
+6. Verify archived read-only history, incoming/outgoing global reports, activity links and account-scoped badge refresh after mutations and focus. Exercise the same flows on simulator and physical iPhone. Recheck with multiple devices after Phase 11 lands.
+
+No hosted writes, deployment, App Store/Play release or Phase 12 work is authorized by this report.

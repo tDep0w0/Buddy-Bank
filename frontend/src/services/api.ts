@@ -9,12 +9,13 @@ export const API_URL =
  */
 export async function getAuthHeaders(
   json: boolean = false,
+  expectedActor?: string,
 ): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
 
   const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token && (!expectedActor || data.session?.user.id === expectedActor)) headers.Authorization = `Bearer ${token}`;
   if (json) headers["Content-Type"] = "application/json";
   return headers;
 }
@@ -24,7 +25,7 @@ export type UserSearchResult = {
   username: string;
   realname: string;
   image_url: string | null;
-  status: "friend" | "requested" | "normal";
+  status: "friend" | "pending_outgoing" | "pending_incoming" | "requested" | "normal";
 };
 
 /**

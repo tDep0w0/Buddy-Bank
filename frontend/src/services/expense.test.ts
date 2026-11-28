@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deleteExpense, ExpenseApiError, getExpense, postExpense } from "./expense";
+import { deleteExpense, ExpenseApiError, getExpense, postExpense, updateExpense } from "./expense";
 import type { ExpenseCreateDto } from "@/types/expenseApi";
 
 vi.mock("./api", () => ({
@@ -18,10 +18,12 @@ describe("expense API client", () => {
   it("sends bearer auth and explicit decimal DTOs without creator input", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "e1" }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await postExpense(payload);
+    await postExpense(payload, "request-key", "user-a");
     const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0];
     expect(url).toBe("http://test.local/api/expenses/");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+    expect(init.headers).toMatchObject({ "Idempotency-Key": "request-key" });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(String(init.body))).toEqual(payload);
     expect(JSON.parse(String(init.body))).not.toHaveProperty("created_by");
   });
@@ -33,6 +35,17 @@ describe("expense API client", () => {
     const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0];
     expect(url).toBe("http://test.local/api/expenses/expense-1");
     expect(init.headers).toMatchObject({ Authorization: "Bearer test-token" });
+  });
+
+  it("uses the loaded revision and leaves an unchanged receipt field omitted", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "expense-1" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { receipt_image_url, ...update } = payload;
+    expect(receipt_image_url).toBeNull();
+    await updateExpense("expense-1", update, "revision", "user-a");
+    const [, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0];
+    expect(init.headers).toMatchObject({ "If-Match": '"revision"' });
+    expect(JSON.parse(String(init.body))).not.toHaveProperty("receipt_image_url");
   });
 
   it.each([401, 403, 404, 409, 422])("preserves API error status %i and useful detail", async (status) => {

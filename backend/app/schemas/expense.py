@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import datetime
+import re
 import uuid
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.db.models import ExpenseCategory
+from app.schemas.receipt import LedgerReceiptLine, ReceiptSummary
 from app.services.money import MonetaryValueError, to_money
 
 
@@ -30,6 +32,23 @@ def _read_money(value: object, field: str) -> Decimal:
         raise ValueError(str(exc)) from exc
 
 
+class AllocationRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["equal", "percentage", "shares", "quantity"]
+    weights: dict[uuid.UUID, Annotated[int, Field(strict=True, gt=0, le=1_000_000)]] = Field(min_length=1, max_length=200)
+
+
+class PayerContribution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: uuid.UUID
+    amount: Decimal
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, value: object) -> Decimal:
+        return _positive_money(value, "payer amount")
+
+
 class ExpenseSplitCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -39,20 +58,22 @@ class ExpenseSplitCreate(BaseModel):
     @field_validator("amount", mode="before")
     @classmethod
     def validate_amount(cls, value: object) -> Decimal:
-        return _positive_money(value, "split amount")
+        return to_money(value, field="split amount", allow_zero=True, strict_decimals=True)
 
 
 class ReceiptItemCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=160)
     price: Decimal
     splits: list[ExpenseSplitCreate] = Field(min_length=1)
+    allocation_rule: AllocationRule | None = None
+    line_detail: LedgerReceiptLine | None = None
 
     @field_validator("price", mode="before")
     @classmethod
     def validate_price(cls, value: object) -> Decimal:
-        return _positive_money(value, "item price")
+        return to_money(value, field="item price", allow_zero=True, strict_decimals=True)
 
     @field_validator("splits")
     @classmethod
@@ -74,11 +95,25 @@ class ExpenseCreate(BaseModel):
     group_id: uuid.UUID
     # Durable private-storage object path, never a signed or public URL.
     receipt_image_url: Optional[str] = None
+    occurred_on: datetime.date | None = None
+
+    @field_validator("occurred_on", mode="before")
+    @classmethod
+    def validate_occurrence_date(cls, value):
+        if value is None or type(value) is datetime.date:
+            return value
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("Occurrence date must be YYYY-MM-DD")
+        return datetime.date.fromisoformat(value)
     amount: Decimal
     description: str = Field(min_length=1)
     category: ExpenseCategory
-    items: Optional[list[ReceiptItemCreate]] = None
+    items: Optional[list[ReceiptItemCreate]] = Field(default=None, max_length=100)
     splits: list[ExpenseSplitCreate] = Field(min_length=1)
+    payers: list[PayerContribution] | None = Field(default=None, min_length=1, max_length=200)
+    allocation_rule: AllocationRule | None = None
+    merchant: str | None = Field(default=None, min_length=1, max_length=160)
+    receipt_summary: ReceiptSummary | None = None
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -153,6 +188,8 @@ class ReceiptItemRead(BaseModel):
     price: Decimal
     created_at: datetime.datetime
     splits: list[ExpenseSplitRead] = Field(default_factory=list)
+    allocation_rule: AllocationRule | None = None
+    line_detail: LedgerReceiptLine | None = None
 
     @field_validator("price", mode="before")
     @classmethod
@@ -168,12 +205,19 @@ class ExpenseRead(BaseModel):
     group_id: uuid.UUID
     created_by: Optional[uuid.UUID] = None
     receipt_image_url: Optional[str] = None
+    occurred_on: datetime.date | None = None
     amount: Decimal
     description: str
     category: ExpenseCategory
     created_at: datetime.datetime
     splits: list[ExpenseSplitRead] = Field(default_factory=list)
     items: list[ReceiptItemRead] = Field(default_factory=list)
+    revision: str | None = None
+    payers: list[PayerContribution] | None = None
+    allocation_rule: AllocationRule | None = None
+    merchant: str | None = None
+    refunded_amount: Decimal | None = None
+    receipt_summary: ReceiptSummary | None = None
 
     @field_validator("amount", mode="before")
     @classmethod

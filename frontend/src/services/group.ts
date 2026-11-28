@@ -2,32 +2,39 @@ import { supabase } from "./supabase";
 import { parseStoredMoneyToCents } from "./money";
 
 export async function getGroups(userId: string, query: string = "") {
-  const { data, error } = await supabase
+  const normalized = query.trim();
+  const request = supabase
     .from("user_group")
     .select(
       `
         balance,
-        group (
+        group:group!user_group_group_id_fkey!inner (
           id,
           name,
-          image_url
+          image_url,
+          archived_at
         )
       `,
     )
     .eq("user_id", userId)
-    .ilike("group.name", `%${query}%`);
+    .eq("active", true);
+  const { data, error } = await (normalized
+    ? request.ilike("group.name", `%${normalized}%`)
+    : request);
 
   if (error) throw error;
 
-  return data.map((row) => ({ ...row.group, balance: row.balance }));
+  return data.flatMap(({ group, balance }) => group ? [{ ...group, balance }] : []);
+}
+
+export async function getGroupHeader(groupId: string) {
+  const { data, error } = await supabase.from("group").select("id, name, image_url, archived_at").eq("id", groupId).single();
+  if (error) throw error;
+  return data;
 }
 
 export async function getGroupInfo(groupId: string, userId: string) {
-  const groupPromise = supabase
-    .from("group")
-    .select("id, name, image_url")
-    .eq("id", groupId)
-    .single();
+  const groupPromise = getGroupHeader(groupId);
 
   const userExpensePromise = supabase
     .from("user_group")
@@ -40,113 +47,32 @@ export async function getGroupInfo(groupId: string, userId: string) {
     .select("expense")
     .eq("group_id", groupId);
 
-  const expensePromise = supabase
-    .from("expense")
-    .select(
-      `
-        id,
-        created_at,
-        description,
-        amount,
-        category,
-        payer:user (
-          id,
-          username
-        )
-      `,
-    )
-    .eq("group_id", groupId)
-    .order("created_at", { ascending: false });
-
-  const [
-    groupResult,
-    userExpenseResult,
-    totalExpenseResult,
-    expenseResult,
-  ] = await Promise.all([
-    groupPromise,
-    userExpensePromise,
-    totalExpensePromise,
-    expensePromise,
+  const [groupResult, userExpenseResult, totalExpenseResult] = await Promise.all([
+    groupPromise, userExpensePromise, totalExpensePromise,
   ]);
-
-  if (groupResult.error) throw groupResult.error;
   if (userExpenseResult.error) throw userExpenseResult.error;
   if (totalExpenseResult.error) throw totalExpenseResult.error;
-  if (expenseResult.error) throw expenseResult.error;
 
   const userExpenseCents = parseStoredMoneyToCents(String(userExpenseResult.data[0]?.expense ?? 0));
   const totalExpenseCents = totalExpenseResult.data.reduce(
     (sum, row) => sum + parseStoredMoneyToCents(String(row.expense ?? 0)),
     0,
   );
-  const expenses = expenseResult.data;
-
-  return {
-    group: groupResult.data,
-    userExpenseCents,
-    totalExpenseCents,
-    expenses,
-  };
+  return { group: groupResult, userExpenseCents, totalExpenseCents };
 }
 
-export async function getGroupMembers(groupId: string) {
-  const { data, error } = await supabase
+export async function getGroupMembers(groupId: string, includeInactive = false) {
+  const request = supabase
     .from("user_group")
-    .select("user_id, user:user (id, username, realname, image_url)")
+    .select("user_id, active, user:user (id, username, realname, image_url)")
     .eq("group_id", groupId)
     .order("user_id");
+  const { data, error } = await (includeInactive ? request : request.eq("active", true));
   if (error) throw error;
   return (data ?? []).map((row) => ({
     id: row.user_id,
     name: row.user?.realname?.trim() || row.user?.username || "Group member",
     avatar: row.user?.image_url ?? undefined,
+    active: row.active,
   }));
-}
-
-export async function postGroup(
-  userId: string,
-  name: string,
-  imageUrl: string,
-  memberIds: string[],
-) {
-  const { data, error } = await supabase.rpc("create_group", {
-    p_creator_id: userId,
-    p_name: name,
-    p_image_url: imageUrl,
-    p_member_ids: memberIds,
-  });
-
-  if (error) throw error;
-
-  return data;
-}
-
-export async function updateGroup(
-  userId: string,
-  groupId: string,
-  name: string,
-  imageUrl: string,
-  memberIds: string[],
-) {
-  const { error } = await supabase.rpc("update_group", {
-    p_user_id: userId,
-    p_group_id: groupId,
-    p_name: name,
-    p_image_url: imageUrl,
-    p_member_ids: memberIds,
-  });
-
-  if (error) throw error;
-}
-
-/**
- * Direct group deletion is intentionally disabled. Migration 004 blocks it
- * server-side until a safe archival workflow exists; the client must fail
- * closed instead of exposing a helper that can never succeed.
- */
-export async function deleteGroup(_userId: string, _groupId: string): Promise<never> {
-  throw new Error(
-    "Group deletion is disabled until a safe archival workflow is available.",
-  );
 }

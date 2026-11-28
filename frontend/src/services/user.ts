@@ -19,14 +19,16 @@ async function readApiError(res: any, fallback: string): Promise<string> {
 export async function updateUserProfile(
   uid: string,
   payload: Partial<UserUpdate>,
+  bootstrap = false,
 ): Promise<void> {
   if (!uid) throw new Error("No active session");
 
   // Live `public.user` only grants SELECT to clients. Saving goes through the
   // backend service-role client, which also creates a missing profile row.
-  const headers = await getAuthHeaders(true);
-  const res = await fetch(`${API_URL}/users/me`, {
-    method: "PUT",
+  const headers = await getAuthHeaders(true, uid);
+  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
+  const res = await fetch(`${API_URL}/users/me${bootstrap ? "/bootstrap" : ""}`, {
+    method: bootstrap ? "POST" : "PUT",
     headers,
     body: JSON.stringify(payload),
   });
@@ -80,12 +82,12 @@ export async function getUserProfile(uid?: string): Promise<UserProfile> {
  * Create a profile row for accounts that were created before the trigger was
  * applied, using the name/username stored in auth metadata at signup.
  */
-export async function ensureUserProfile(): Promise<void> {
+export async function ensureUserProfile(expectedActor?: string): Promise<void> {
   const { data, error } = await supabase.auth.getUser();
   if (error) throw error;
 
   const user = data.user;
-  if (!user) return;
+  if (!user || (expectedActor && expectedActor !== user.id)) return;
 
   const { data: existing, error: profileErr } = await supabase
     .from("user")
@@ -104,7 +106,7 @@ export async function ensureUserProfile(): Promise<void> {
   if (/^[a-z0-9_]{3,24}$/.test(rawUsername)) payload.username = rawUsername;
   if (rawName.length > 0 && rawName.length <= 80) payload.realname = rawName;
 
-  await updateUserProfile(user.id, payload);
+  await updateUserProfile(user.id, payload, true);
 }
 
 async function fileUriToDataUrl(fileUri: string): Promise<string> {
@@ -135,7 +137,8 @@ export async function uploadAvatar(
   if (!uid) throw new Error("No active session");
 
   const dataUrl = await fileUriToDataUrl(fileUri);
-  const headers = await getAuthHeaders(true);
+  const headers = await getAuthHeaders(true, uid);
+  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
   const res = await fetch(`${API_URL}/users/me/avatar`, {
     method: "POST",
     headers,

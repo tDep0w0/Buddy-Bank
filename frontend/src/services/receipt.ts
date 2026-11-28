@@ -2,8 +2,19 @@ import { supabase } from "./supabase";
 import { File } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import { API_URL, getAuthHeaders } from "./api";
+import { calendarDate } from "./expenseDate";
+import { parseStructuredReceipt, type ReceiptExtraction } from "./receiptV1";
 
 export type ReceiptItem = { item: string; price: number };
+export type ReceiptAnalysis = { items: ReceiptItem[]; suggestedDate: string | null };
+
+export function parseReceiptAnalysis(body: unknown): ReceiptAnalysis {
+  if (Array.isArray(body)) return { items: body as ReceiptItem[], suggestedDate: null };
+  const result = body as { items?: unknown; suggested_occurred_on?: unknown } | null;
+  if (!Array.isArray(result?.items)) throw new Error("The receipt scan did not return any items.");
+  const date = result.suggested_occurred_on;
+  return { items: result.items as ReceiptItem[], suggestedDate: typeof date === "string" && calendarDate(date) ? date : null };
+}
 
 export const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 const MIME_TO_EXTENSION: Record<string, string> = {
@@ -32,6 +43,7 @@ async function readError(response: Response, fallback: string): Promise<Error> {
 export async function uploadReceiptImage(
   localUri: string,
   groupId: string,
+  actorId?: string,
 ): Promise<string> {
   assertGroupId(groupId);
 
@@ -45,9 +57,11 @@ export async function uploadReceiptImage(
 
   const path = `${groupId}/${Crypto.randomUUID()}.${extension}`;
   const arrayBuffer = await file.arrayBuffer();
+  const headers = await getAuthHeaders(false, actorId);
+  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
   const { data, error } = await supabase.storage
     .from("receipts")
-    .upload(path, arrayBuffer, { contentType, upsert: false });
+    .upload(path, arrayBuffer, { contentType, upsert: false, headers });
 
   if (error) throw error;
   return data?.path ?? path;
@@ -57,10 +71,11 @@ export async function uploadReceiptImage(
 export async function getReceiptSignedUrl(
   path: string,
   groupId: string,
+  forDraft = false,
 ): Promise<string> {
   const response = await fetch(
     `${API_URL}/receipts/signed-url?group_id=${encodeURIComponent(groupId)}` +
-      `&path=${encodeURIComponent(path)}`,
+      `&path=${encodeURIComponent(path)}${forDraft ? "&draft=true" : ""}`,
     { headers: await getAuthHeaders() },
   );
   if (!response.ok) throw await readError(response, "Failed to open receipt");
@@ -73,23 +88,54 @@ export async function getReceiptSignedUrl(
 export async function analyzeReceipt(
   path: string,
   groupId: string,
-): Promise<ReceiptItem[]> {
+  actorId?: string,
+  structured = false,
+): Promise<ReceiptAnalysis> {
+  const headers = await getAuthHeaders(false, actorId);
+  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
   const response = await fetch(
     `${API_URL}/receipts/?group_id=${encodeURIComponent(groupId)}` +
-      `&path=${encodeURIComponent(path)}`,
-    { method: "POST", headers: await getAuthHeaders() },
+      `&path=${encodeURIComponent(path)}&include_date=true${structured ? "&version=1" : ""}`,
+    { method: "POST", headers },
   );
 
   if (!response.ok) throw await readError(response, "Failed to analyze receipt");
-  return await response.json();
+  return parseReceiptAnalysis(await response.json());
 }
 
 /** Upload a receipt image and analyze it in one step. */
 export async function scanReceipt(
   localUri: string,
   groupId: string,
-): Promise<{ receiptPath: string; items: ReceiptItem[] }> {
-  const receiptPath = await uploadReceiptImage(localUri, groupId);
-  const items = await analyzeReceipt(receiptPath, groupId);
-  return { receiptPath, items };
+  actorId?: string,
+  structured = false,
+): Promise<ReceiptAnalysis & { receiptPath: string }> {
+  const receiptPath = await uploadReceiptImage(localUri, groupId, actorId);
+  return { receiptPath, ...await analyzeReceipt(receiptPath, groupId, actorId, structured) };
+}
+
+/** Version 1 returns untrusted suggestions plus explicit warnings, never ledger values. */
+export async function analyzeStructuredReceipt(
+  path: string,
+  groupId: string,
+  actorId?: string,
+): Promise<ReceiptExtraction> {
+  const headers = await getAuthHeaders(false, actorId);
+  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
+  const response = await fetch(
+    `${API_URL}/receipts/?group_id=${encodeURIComponent(groupId)}` +
+      `&path=${encodeURIComponent(path)}&version=1`,
+    { method: "POST", headers },
+  );
+  if (!response.ok) throw await readError(response, "Failed to analyze receipt");
+  return parseStructuredReceipt(await response.json());
+}
+
+export async function scanStructuredReceipt(
+  localUri: string,
+  groupId: string,
+  actorId?: string,
+): Promise<{ receiptPath: string; extraction: ReceiptExtraction }> {
+  const receiptPath = await uploadReceiptImage(localUri, groupId, actorId);
+  return { receiptPath, extraction: await analyzeStructuredReceipt(receiptPath, groupId, actorId) };
 }

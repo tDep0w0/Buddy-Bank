@@ -24,30 +24,20 @@ sed -E 's/=.*/=<redacted>/' frontend/.env
 Required names:
 
 - `backend/.env`: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `SUPABASE_URL`, `SUPABASE_KEY`, `OPENROUTER_API_KEY`.
-- `frontend/.env`: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, optionally `EXPO_PUBLIC_API_URL` (default `http://localhost:8000/api`) and `EXPO_PUBLIC_AUTH_REDIRECT_URL` (optional override for email/OAuth deep links).
+- `frontend/.env`: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, optionally `EXPO_PUBLIC_API_URL` (default `http://localhost:8000/api`) and `EXPO_PUBLIC_AUTH_REDIRECT_BASE` (runtime callback base, not an API address).
 
-In Supabase Dashboard → **Authentication → URL Configuration**, set **Site URL**
-to `https://<project>.supabase.co` (not `http://localhost`) and allow these
-Redirect URLs:
-
-```text
-exp://10.0.0.248:8081/--/auth/callback
-exp://10.0.0.248:8081/--/authTab/reset-password
-exp://localhost:8081/--/auth/callback
-```
-
-Resend the confirmation email after changing this. For a faster local demo,
-turn off email confirmation under **Authentication → Providers → Email**.
-
-For a physical device, replace `localhost` with your Mac LAN IP, for example
-`http://10.0.0.248:8000/api` (`ipconfig getifaddr en0`).
+For authenticated testing, follow the [isolated Supabase setup](product-completion/SUPABASE-TEST-SETUP.md).
+Use exact route-specific redirect allowlists for Expo Go, development builds
+and web. Expo Go supports email flows, not Google. On a physical device use a
+reachable API host and the exact Metro LAN address for email redirects; the two
+addresses are independent. Keep email confirmation on when testing delivery.
 
 ## 2. Start the backend
 
 ```bash
 cd backend
 source venv/bin/activate          # or: python3 -m venv venv && pip install -r requirements.lock
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 In another shell:
@@ -57,7 +47,9 @@ curl -sS -i http://127.0.0.1:8000/health
 curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8000/docs
 ```
 
-Expected: `200` with `{"status":"ok"}` and docs `200`.
+Expected: `200` with `{"status":"ok"}` and docs `200`. This is process liveness,
+not Auth, Storage, migration or domain readiness. For approved LAN testing bind
+only the intended Mac interface and use the device setup in the linked runbook.
 
 ## 3. Prepare the frontend
 

@@ -31,21 +31,14 @@ export default function ExpensesRow({ expenseInfo, onPress, onEdit, onDelete }: 
   };
 
   const handleEdit = () => {
-    if (onEdit) {
-      onEdit();
-      return;
-    }
-    Alert.alert("Chưa hỗ trợ", "Sửa chi phí sẽ có trong bản sau.");
+    onEdit?.();
   };
 
   const handleDelete = () => {
-    if (!onDelete) {
-      Alert.alert("Chưa hỗ trợ", "Xóa chi phí chưa khả dụng ở màn hình này.");
-      return;
-    }
-    Alert.alert("Xóa chi phí?", "Hành động này không thể hoàn tác.", [
-      { text: "Hủy", style: "cancel" },
-      { text: "Xóa", style: "destructive", onPress: onDelete },
+    if (!onDelete) return;
+    Alert.alert("Delete expense?", "This reverses the expense from group balances and cannot be undone.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: onDelete },
     ]);
   };
 
@@ -69,12 +62,12 @@ export default function ExpensesRow({ expenseInfo, onPress, onEdit, onDelete }: 
         </View>
       </TouchableOpacity>
 
-      <TouchableOpacity onPress={handleButtonPress} ref={buttonRef}>
+      {onEdit && onDelete ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Expense actions" onPress={handleButtonPress} ref={buttonRef}>
         <Ionicons name="ellipsis-vertical" size={20} color={Colors.textGray} />
-      </TouchableOpacity>
+      </TouchableOpacity> : null}
 
       <EditNDeleteModal
-        isVisible={modalVisible}
+        isVisible={modalVisible && !!onEdit && !!onDelete}
         onClose={() => setModalVisible(false)}
         onEdit={handleEdit}
         onDelete={handleDelete}

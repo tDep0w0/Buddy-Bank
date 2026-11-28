@@ -5,9 +5,10 @@
 ## Status
 
 - Frontend targets **Expo SDK 54 / React Native 0.81.5**. CI pins Node `22.23.5` / npm `10.9.9` and uses `npm ci`.
-- Expense CRUD, receipt scanning, user search, signup/login/profile flows and offline settlement are wired to real APIs.
-- All phase branches are integrated into `main`; the final profile/avatar fixes were merged from `feat/phase4-chi-phi`.
-- SQL migrations `001`–`007` are prepared and rehearsed on disposable PostgreSQL, but **none has been applied to live Supabase**. See [`supabase/sql/README.md`](supabase/sql/README.md).
+- Expense CRUD, receipt scanning, user search, signup/login/profile, friendship lifecycle, direct expenses, payment reports with recipient confirmation, corrections and financial activity are wired to authorized backend APIs.
+- Phases 0–6 are integrated into `main`; Phases 7–10 are being completed on `feat/product-completion`. See the [tracker](docs/product-completion/FEATURE-TRACKER.md) and [Phase 10 report](docs/product-completion/PHASE-10-REPORT.md).
+- SQL migrations `001`–`007` and `009`–`018` are prepared and rehearsed on disposable PostgreSQL, but **none has been applied to live Supabase**. See [`supabase/sql/README.md`](supabase/sql/README.md). Hosted financial flows require that approved migration window first.
+- `POST /api/groups/{id}/settlements` is retired (`410 Gone`); new offline payments must use `POST /payment-reports` followed by recipient confirmation. Buddy-Bank records offline payments and never transfers money.
 - Public deployment, app-store publishing and account/group deletion remain deferred.
 - Full Xcode 27.2 is installed and selected. Expo SDK 54 needs the local Xcode 27/DeviceHub shim (see below) before iOS Simulator launch.
 
@@ -15,9 +16,9 @@
 
 - Group management: create, list and edit groups.
 - Expense tracking: manual or AI-assisted receipts, categories, descriptions and per-item splits.
-- Debt simplification: greedy minimum-transfer calculation.
-- Offline settlement: only the borrower records a payment; the backend writes a settlement event and derives current debt, without moving money.
-- Friends: search, send and accept requests.
+- Debt simplification: authorized group debt graph with directed balances; no cross-group netting.
+- Offline payments: borrower reports a full or partial payment; the recipient must confirm before balances change. Disputes, cancellation and linked full reversals are append-only.
+- Friends: search, request lifecycle, status badges, detail with shared groups and directed debts, and canonical direct expenses.
 - Auth/profile: Supabase email/password, Google OAuth, profile and avatar editing.
 - Private receipts: uploads go to a private bucket; viewing uses a short-lived signed URL after authorization.
 
@@ -158,11 +159,13 @@ npm test
 | `POST` | `/api/receipts/` | Analyze an uploaded private receipt path with OpenRouter |
 | `GET` | `/api/receipts/signed-url` | Authorize and sign an existing receipt object path |
 | `POST` | `/api/users/?q=<query>` | Search users (requires bearer token) |
-| `PUT` | `/api/users/me` | Create or update the current user's profile (requires bearer token) |
+| `PUT` | `/api/users/me` | Create or update the current user's profile; explicit username conflicts return `409` |
+| `POST` | `/api/users/me/bootstrap` | Create a missing profile without overwriting an existing one |
 | `POST` | `/api/users/me/avatar` | Upload an avatar; creates the public `avatars` bucket on first use |
-| `POST` | `/api/expenses/` | Create expense with exact decimal strings |
+| `GET` | `/api/friends/financial-summary` | Gross directed friend debts across shared groups, including breakdowns |
+| `POST` | `/api/expenses/` | Create expense with exact decimal strings; `Idempotency-Key` is replay-safe after `009` |
 | `GET` | `/api/expenses/{id}` | Get expense details |
-| `PUT` | `/api/expenses/{id}` | Update an expense |
+| `PUT` | `/api/expenses/{id}` | Update an owned expense; `If-Match` detects stale edits |
 | `DELETE` | `/api/expenses/{id}` | Delete an expense |
 | `POST` | `/api/groups/{group_id}/settlements` | Record a full offline settlement (borrower only) |
 | `GET` | `/api/groups/{group_id}/settlements` | List verified settlement history (group members only) |

@@ -11,6 +11,8 @@ interface Props {
   onUp?: () => void;
   isSubmitting?: boolean;
   type: "owe" | "owed";
+  actionLabel?: string;
+  pendingText?: string | null;
 }
 
 export default function DebtDetailElement({
@@ -22,6 +24,8 @@ export default function DebtDetailElement({
   onUp,
   isSubmitting = false,
   type,
+  actionLabel = "Report payment",
+  pendingText,
 }: Props) {
   const colorAmount = type === 'owe'
     ? Colors.red
@@ -51,7 +55,7 @@ export default function DebtDetailElement({
             onPress={onUp}
             disabled={isSubmitting}
             accessibilityRole="button"
-            accessibilityLabel={`Record offline payment of ${amount} to ${creditor}`}
+            accessibilityLabel={`Report offline payment of ${amount} to ${creditor}`}
           >
             {isSubmitting ? (
               <ActivityIndicator color={Colors.background} />
@@ -60,14 +64,17 @@ export default function DebtDetailElement({
                 <View style={styles.circle}>
                   <Ionicons name="checkmark" size={22} color={Colors.primary} />
                 </View>
-                <Text style={styles.upText}>Settle Up</Text>
+                <Text style={styles.upText}>{actionLabel}</Text>
               </>
             )}
           </TouchableOpacity>
         ) : (
-          <Text style={styles.borrowerOnly}>Only the borrower can record payment.</Text>
+          <Text style={styles.borrowerOnly}>
+            {type === "owe" ? "Only the borrower can report a payment." : "The borrower reports payments; you can confirm them here."}
+          </Text>
         )}
       </View>
+      {pendingText ? <Text style={styles.pending}>{pendingText}</Text> : null}
     </View>
   );
 }
@@ -139,6 +146,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: "center",
     paddingVertical: 8,
+  },
+
+  pending: {
+    color: Colors.textGray,
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 6,
   },
 
   circle: {

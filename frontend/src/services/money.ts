@@ -13,6 +13,14 @@ export function parseMoneyToCents(input: string): number {
   return cents;
 }
 
+/** Editable receipt fields may be zero, unlike a positive expense amount. */
+export function parseNonNegativeMoneyToCents(input: string): number {
+  const normalized = input.trim().replace(/,/g, ".");
+  if (!normalized) throw new Error("Enter a valid amount with at most 2 decimals.");
+  if (/^0+(?:\.0{0,2})?$/.test(normalized)) return 0;
+  return parseMoneyToCents(normalized);
+}
+
 /** Parse a persisted decimal value, including zero or negative ledger values. */
 export function parseStoredMoneyToCents(input: string): number {
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(input.trim());
@@ -46,12 +54,35 @@ export function allocateEvenly(totalCents: number, userIds: string[]) {
   }));
 }
 
-export function validateAllocations(totalCents: number, allocations: { user_id: string; amount_cents: number }[]) {
+export function allocateWeighted(total: number, weights: Record<string, number>) {
+  const pairs = Object.entries(weights);
+  if (!Number.isSafeInteger(total) || total < 0 || !pairs.length || pairs.some(([, weight]) => !Number.isSafeInteger(weight) || weight <= 0)) {
+    throw new Error("Enter positive weights for all selected participants.");
+  }
+  const denominator = pairs.reduce((sum, [, weight]) => sum + BigInt(weight), 0n);
+  const rows = pairs.map(([user_id, weight]) => {
+    const product = BigInt(total) * BigInt(weight);
+    return { user_id, amount_cents: Number(product / denominator), remainder: product % denominator };
+  });
+  const tie = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  rows.sort((a, b) => a.remainder === b.remainder ? tie(a.user_id, b.user_id) : a.remainder > b.remainder ? -1 : 1);
+  const left = total - rows.reduce((sum, row) => sum + row.amount_cents, 0);
+  return rows.map(({ user_id, amount_cents }, index) => ({ user_id, amount_cents: amount_cents + (index < left ? 1 : 0) }))
+    .sort((a, b) => tie(a.user_id, b.user_id));
+}
+
+export function parseWeight(input: string, percentage: boolean) {
+  if (percentage) return parseMoneyToCents(input);
+  if (!/^[0-9]+$/.test(input.trim()) || Number(input) < 1 || Number(input) > 1_000_000) throw new Error("Enter a whole share count from 1 to 1,000,000.");
+  return Number(input);
+}
+
+export function validateAllocations(totalCents: number, allocations: { user_id: string; amount_cents: number }[], allowZero = false) {
   if (!allocations.length) throw new Error("Choose at least one participant.");
   if (new Set(allocations.map((row) => row.user_id)).size !== allocations.length) {
     throw new Error("A participant can only appear once.");
   }
-  if (allocations.some((row) => !Number.isSafeInteger(row.amount_cents) || row.amount_cents <= 0)) {
+  if (allocations.some((row) => !Number.isSafeInteger(row.amount_cents) || row.amount_cents < (allowZero ? 0 : 1))) {
     throw new Error("Every participant allocation must be greater than zero.");
   }
   if (allocations.reduce((sum, row) => sum + row.amount_cents, 0) !== totalCents) {

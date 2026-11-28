@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.api import expenses as expense_routes
+from app.api import friends as friend_routes
 from app.api import settlements as settlement_routes
 from app.api.deps import AuthenticatedUser, get_current_user
 from app.db.deps import get_db
@@ -162,6 +163,8 @@ def require_test_database_url() -> str:
     parsed = urlparse(raw)
     host = (parsed.hostname or "").lower()
     database = parsed.path.lstrip("/")
+    if parsed.scheme not in {"postgresql", "postgresql+asyncpg"} or parsed.query or parsed.fragment:
+        pytest.fail("test DSN must be PostgreSQL without override parameters or fragments")
     if host not in LOOPBACK_HOSTS:
         pytest.fail(
             f"refusing non-loopback PostgreSQL host {host!r}; integration tests "
@@ -193,6 +196,11 @@ async def apply_sql_file(connection: asyncpg.Connection, filename: str) -> None:
 
 
 async def reset_schema(connection: asyncpg.Connection) -> None:
+    if await connection.fetchval("""
+        select exists(select 1 from information_schema.columns
+          where table_schema = 'auth' and table_name = 'users' and column_name = 'encrypted_password')
+    """):
+        pytest.fail("refusing to reset a database with a real Supabase Auth schema")
     await connection.execute("drop schema if exists public cascade")
     await connection.execute("drop schema if exists auth cascade")
     await connection.execute(SCHEMA_SQL)
@@ -279,3 +287,26 @@ def make_settlement_client(factory, actor_id, *, raise_app_exceptions=True):
     app.dependency_overrides[get_current_user] = override_user
     transport = ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
     return AsyncClient(transport=transport, base_url="http://integration")
+
+
+def make_friend_client(factory, actor_id):
+    """Mount the real friendship/direct-context router for integration tests."""
+
+    app = FastAPI()
+    app.include_router(friend_routes.router, prefix="/api/friends")
+
+    async def override_db():
+        async with factory() as session:
+            try:
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+
+    async def override_user() -> AuthenticatedUser:
+        return AuthenticatedUser(id=actor_id, email="integration@example.com")
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = override_user
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://integration")

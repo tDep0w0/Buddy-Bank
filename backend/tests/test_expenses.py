@@ -121,6 +121,9 @@ class FakeSession:
             scalar = actor if actor in self.memberships.get(group, set()) else None
             return FakeResult(scalar=scalar)
 
+        if "open_group_id" in bound:
+            return FakeResult()
+
         if "expense_context_id" in bound:
             self.query_log.append("expense_context")
             if self.context_sequence is not None:
@@ -137,6 +140,7 @@ class FakeSession:
                 context.payer_id,
                 context.amount,
                 context.created_by,
+                None,  # stored receipt object path
             )
             return FakeResult(rows=[row])
 
@@ -426,6 +430,7 @@ def test_create_expense_rejects_foreign_item_split(
 def test_validate_participants_directly_rejects_foreign_item_split():
     payload = SimpleNamespace(
         payer_id=USER_ID,
+        payers=None,
         splits=[SimpleNamespace(user_id=USER_ID, amount=10.0)],
         items=[
             SimpleNamespace(

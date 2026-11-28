@@ -3,9 +3,32 @@ import { createClient } from "@supabase/supabase-js";
 import { Database } from "@/types/database";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { CryptoDigestAlgorithm, digest, getRandomValues } from "expo-crypto";
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL as string;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_KEY as string;
+
+// Auth JS expects WebCrypto. Hermes may only expose a partial implementation;
+// provide the SHA-256 operation used by PKCE instead of falling back to plain.
+if (Platform.OS !== "web") {
+  const crypto = globalThis.crypto ?? Object.defineProperty(globalThis, "crypto", { value: {} }).crypto;
+  if (!crypto.getRandomValues) Object.defineProperty(crypto, "getRandomValues", { value: getRandomValues });
+  if (!crypto.subtle) Object.defineProperty(crypto, "subtle", { value: {
+    digest(algorithm: string, input: Uint8Array<ArrayBuffer>) {
+      if (algorithm !== "SHA-256") throw new Error("Unsupported digest algorithm.");
+      return digest(CryptoDigestAlgorithm.SHA256, input);
+    },
+  } });
+}
+
+export async function updatePasswordWithToken(accessToken: string, password: string) {
+  const response = await fetch(`${supabaseUrl.replace(/\/$/, "")}/auth/v1/user`, {
+    method: "PUT",
+    headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+  if (!response.ok) throw new Error("Password update failed. Check the password requirements or request a new reset link.");
+}
 
 // expo-secure-store allows at most 2048 bytes per value. A Supabase session
 // (tokens + user metadata) can exceed that on Android, so split it into
@@ -109,5 +132,6 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+    flowType: "pkce",
   },
 });

@@ -1,0 +1,48 @@
+# Test strategy
+
+**Phase 10 checkpoint:** **251 PostgreSQL/backend and 125 frontend tests passed** (see [exact evidence](PHASE-10-REPORT.md)); retained checkpoints were Phase 9 `236/66`, Phase 8 `218/59`, Phase 7 `203/47`. Upgrade integration tests start from legacy fixtures and verify pre-010 hashes, paid history, and simultaneous lifecycle/financial requests against real PostgreSQL. Fresh install uses the exact sanitized renderer in a separate schema rehearsal. Auth exchanges, receipt AI and Storage calls are mocked or represented by stand-ins locally. The [isolated Supabase runbook](SUPABASE-TEST-SETUP.md) defines actual provider/Storage, Simulator/iPhone and multi-account E2E; a render or `/health` response cannot satisfy those gates.
+
+Use unit tests for exact arithmetic, validators, DTOs, drafts and navigation decisions. Integration tests exercise FastAPI + PostgreSQL transactions, authorization and two-request races; test absence of unauthorized writes as well as response status. Keep RLS/RPC/Storage SQL rehearsals separate from actual Supabase integration. Run unit and database suites before checkpoints; no silent skips when integration is expected.
+
+Phase 9 adds these local layers:
+
+- Exact vectors: `$120` percentage/shares, 3 drinks `$18` at `2:1`, cent remainders and lexical ties, zero-cent calculated allocations and max weights.
+- PostgreSQL migration/upgrade: one backfilled payer per legacy expense, deferred alias/total checks, receipt metadata preservation, immutable refund triggers and unchanged balances/debts/settlements.
+- Financial races: two concurrent refunds capped at remaining payer contribution, refund-versus-edit/delete, stale `If-Match`, actor-scoped replay equality, archive rejection and zero-sum restoration after settlement.
+- Receipt unit/integration: strict extraction schema, hostile/malformed/timeouts, `$57.15` reconciliation to `[1905, 2540, 1270]` cents, `$60.00` blocked by `$2.85`, quantity rules, persistence, mismatch rejection and versioned endpoint statuses.
+- Frontend units: reconciler, item allocation, decimal-cent parsing, scoped draft isolation/CAS/replay and stale request guard. UI-only paths (attach-gallery review, batch assignment, camera/physical iPhone) remain explicitly **IMPLEMENTED**, not **TESTED** on a device.
+
+Phase 10 adds these local layers:
+
+- Friend lifecycle: actor-verified request/send/accept/decline/cancel/remove, unordered-pair advisory locks, replay, one canonical two-person direct group, preserved shared history.
+- Payment lifecycle: borrower report with no balance effect, recipient confirmation under group lock with single application, dispute/cancel, append-only full-reversal corrections with approval/rejection, `410` retired direct-write route, idempotency and stale-actor guards.
+- Authorized reads: global incoming/outgoing reports, global/group/friend activity, per-group debts, legacy paid history, archived read-only behavior and status filters.
+- Frontend units: authenticated actor-bound fetch wrapper, exact payment form/intent validation, finance projections, payment workflow, debt and friend API contracts. Baseline was `76 passed across 16 files`; Phase 10 added 49 tests for `125 passed across 22 files`. The historical `66` was the Phase 9 checkpoint and `19` was a subset, not a full-suite count.
+
+```bash
+docker run --rm -d --name buddy-bank-product-test \
+  -e POSTGRES_USER=buddy_bank_ci -e POSTGRES_PASSWORD=test_password \
+  -e POSTGRES_DB=buddy_bank_test_product \
+  -p 127.0.0.1:55437:5432 postgres:16-alpine
+cd backend
+BUDDY_BANK_TEST_DATABASE_URL=postgresql+asyncpg://buddy_bank_ci:test_password@127.0.0.1:55437/buddy_bank_test_product \
+  venv/bin/python -m pytest -q -ra
+```
+
+Fixtures reset the named database schemas. Never point them at a shared system. The sample password is for that throwaway container only. Stop it with `docker stop buddy-bank-product-test`; no volume is reused.
+
+```bash
+# Separate shell at repository root, Node 22.23.5 / npm 10.9.9
+cd frontend
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npx expo install --check
+npx --yes expo-doctor
+npx expo export --platform ios --output-dir "$(mktemp -d)/buddy-bank-ios-export"
+```
+
+On an **approved isolated Supabase** project, follow the migration plan and local demo guide to configure auth callback allowlists and storage. Start backend with `uvicorn app.main:app --reload --host 0.0.0.0 --port 8000` in its venv (use loopback for simulator only). From root, after `npm ci`, apply `./scripts/patch-expo-xcode27.sh` when using Xcode 27. From `frontend`, run `EXPO_OFFLINE=1 npx expo start --ios --port 8081` if compatible Expo Go is already installed. For physical iPhone use `npx expo start --host lan --port 8081` and `EXPO_PUBLIC_API_URL=http://<Mac-LAN-IP>:8000/api`, same network, plus a matching SDK 54 Expo Go or a separately provisioned compatible development build. The App Store build may not match SDK 54; do not claim support without checking.
+
+Record static checks, unit, DB integration, bundle, simulator UI, real iPhone and multi-user E2E as separate evidence. E2E uses 2–3 disposable accounts and exercises the full invitation, expense/receipt/refund, settlement, group lifecycle and account-switch scenarios in T03. Include after-each-event balances/debts, stale retries, user isolation and cross-device refresh behavior. No live financial test writes.
