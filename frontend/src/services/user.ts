@@ -82,12 +82,12 @@ export async function getUserProfile(uid?: string): Promise<UserProfile> {
  * Create a profile row for accounts that were created before the trigger was
  * applied, using the name/username stored in auth metadata at signup.
  */
-export async function ensureUserProfile(): Promise<void> {
+export async function ensureUserProfile(expectedActor?: string): Promise<void> {
   const { data, error } = await supabase.auth.getUser();
   if (error) throw error;
 
   const user = data.user;
-  if (!user) return;
+  if (!user || (expectedActor && expectedActor !== user.id)) return;
 
   const { data: existing, error: profileErr } = await supabase
     .from("user")
@@ -137,7 +137,8 @@ export async function uploadAvatar(
   if (!uid) throw new Error("No active session");
 
   const dataUrl = await fileUriToDataUrl(fileUri);
-  const headers = await getAuthHeaders(true);
+  const headers = await getAuthHeaders(true, uid);
+  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
   const res = await fetch(`${API_URL}/users/me/avatar`, {
     method: "POST",
     headers,

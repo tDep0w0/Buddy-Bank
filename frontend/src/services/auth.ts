@@ -1,27 +1,20 @@
 import { Platform } from "react-native";
-import { supabase } from "./supabase";
-import { API_URL } from "./api";
+import { makeRedirectUri } from "expo-auth-session";
+import Constants, { ExecutionEnvironment } from "expo-constants";
+import * as WebBrowser from "expo-web-browser";
+import { supabase, updatePasswordWithToken } from "./supabase";
 
-/**
- * Deep link used by Supabase for email confirmation, password reset and OAuth.
- * On a real phone, `localhost` in the email redirect is unreachable, so derive
- * an Expo Go URL from the API host unless explicitly overridden.
- */
-export function getAuthRedirectUrl(route = "auth/callback"): string {
-  const override = process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL;
-  if (override) return override;
+export const authPaths = { oauth: "auth/callback", confirm: "auth/confirm", recovery: "authTab/reset-password" } as const;
+export type AuthFlow = keyof typeof authPaths;
 
-  const path = route.replace(/^\/+/, "");
-  try {
-    const parsed = new URL(API_URL);
-    return `exp://${parsed.hostname}:8081/--/${path}`;
-  } catch {
-    return `exp://localhost:8081/--/${path}`;
-  }
+export function getAuthRedirectUrl(flow: AuthFlow): string {
+  const base = process.env.EXPO_PUBLIC_AUTH_REDIRECT_BASE;
+  return base ? `${base}${base.endsWith("/") ? "" : "/"}${authPaths[flow]}`
+    : makeRedirectUri({ scheme: "buddybank-dev", path: authPaths[flow] });
 }
 
 export type AuthResult =
-  | { ok: true }
+  | { ok: true; pendingRedirect?: boolean; actor?: string }
   | { ok: false; code?: string; message: string };
 
 export async function signInWithEmailPassword(
@@ -49,31 +42,93 @@ export async function requestPasswordReset(email: string): Promise<void> {
     throw new Error("Enter a valid email address.");
   }
   const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-    redirectTo: getAuthRedirectUrl("authTab/reset-password"),
+    redirectTo: getAuthRedirectUrl("recovery"),
   });
   if (error) throw error;
 }
 
-/**
- * Google OAuth
- * - Web: mở popup OAuth chuẩn
- * - Native: dùng deep link/redirect về app scheme của bạn
- */
-export async function signInWithGoogle(): Promise<AuthResult> {
-  // Với Expo, Supabase SDK hỗ trợ trực tiếp cho Web.
-  // Trên native, vẫn dùng signInWithOAuth + redirectTo (đi kèm app scheme)
-  // (xem phần cấu hình redirect bên dưới)
-  const redirectTo =
-    Platform.OS === "web" ? undefined : getAuthRedirectUrl("auth/callback");
+export type CallbackParams = Record<string, string | string[] | undefined>;
+export type CallbackSession = { actor: string; accessToken: string };
+const inFlight = new Map<string, Promise<CallbackSession>>();
+const usedLinks = new Set<string>();
 
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo },
-  });
+export async function callbackIsCurrent(session: CallbackSession) {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user.id === session.actor && data.session.access_token === session.accessToken;
+}
 
-  if (error) {
-    return { ok: false, code: error.code, message: error.message };
+export async function saveRecoveredPassword(session: CallbackSession, password: string) {
+  if (!await callbackIsCurrent(session)) throw new Error("The recovery session changed. Request a new reset link.");
+  await updatePasswordWithToken(session.accessToken, password);
+}
+
+/** Only a successful exchange/verification for this callback authorizes continuation. */
+export async function finishAuthCallback(flow: AuthFlow, params: CallbackParams): Promise<CallbackSession> {
+  if (params.error || params.error_code) throw new Error("This sign-in link was rejected or has expired.");
+  const { code, token_hash: hash, type } = params;
+  const otpKind = flow === "confirm" ? "signup" : "recovery";
+  if (!(typeof code === "string" && code && !hash) && !(typeof hash === "string" && hash && !code && flow !== "oauth" && type === otpKind)) {
+    throw new Error("This link is incomplete or expired. Request a new link and try again.");
   }
-  // Trên web sẽ mở popup; trên native sẽ chuyển sang trình duyệt
-  return { ok: true };
+  const key = `${flow}:${code ?? hash}`;
+  const existing = inFlight.get(key);
+  if (existing) return existing;
+  if (usedLinks.has(key)) throw new Error("This link was already used. Request a new link if needed.");
+  const pending = (async () => {
+    if (typeof code === "string" && code) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      // Installed auth-js tags reset-verifier storage with PASSWORD_RECOVERY.
+      const kind = "redirectType" in data ? data.redirectType : null;
+      const recovery = kind === "PASSWORD_RECOVERY" || kind === "recovery";
+      if (error || !data.session || (flow === "recovery") !== recovery) {
+        throw new Error("This link could not be verified. Open a new link on the device that requested it.");
+      }
+      return { actor: data.session.user.id, accessToken: data.session.access_token };
+    }
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: hash as string, type: otpKind });
+    if (error || !data.session) throw new Error("This link could not be verified. Request a new link.");
+    return { actor: data.session.user.id, accessToken: data.session.access_token };
+  })();
+  inFlight.set(key, pending);
+  try {
+    const session = await pending;
+    usedLinks.add(key);
+    if (usedLinks.size > 16) usedLinks.delete(usedLinks.values().next().value!);
+    return session;
+  }
+  finally { inFlight.delete(key); }
+}
+
+export async function signInWithGoogle(): Promise<AuthResult> {
+  if (Platform.OS !== "web" && Constants.executionEnvironment === ExecutionEnvironment.StoreClient) {
+    return { ok: false, code: "expo_go", message: "Google sign-in requires a Buddy Bank development build or web. Use email sign-in in Expo Go." };
+  }
+  try {
+    const redirectTo = getAuthRedirectUrl("oauth");
+    const { data, error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo, skipBrowserRedirect: true } });
+    if (error || !data.url) return { ok: false, message: "Google sign-in is unavailable. Try again or use email." };
+    if (Platform.OS === "web") {
+      window.location.assign(data.url);
+      return { ok: true, pendingRedirect: true };
+    }
+    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    if (result.type === "cancel" || result.type === "dismiss") return { ok: false, code: "cancelled", message: "Google sign-in cancelled." };
+    if (result.type !== "success") return { ok: false, message: "Could not open Google sign-in." };
+    // RN's URL implementation appends a slash to URLs without query strings.
+    // Compare the exact redirect path before parsing (never accept fragments).
+    const queryIndex = result.url.indexOf("?");
+    if (queryIndex < 0 || result.url.includes("#") || result.url.slice(0, queryIndex) !== redirectTo) throw new Error("Unexpected authentication callback.");
+    const query = new URLSearchParams(result.url.slice(queryIndex + 1));
+    const params: CallbackParams = {};
+    for (const field of ["code", "error", "error_code"]) {
+      const values = query.getAll(field);
+      if (values.length > 1) throw new Error("Invalid authentication callback.");
+      params[field] = values[0];
+    }
+    const session = await finishAuthCallback("oauth", params);
+    if (!await callbackIsCurrent(session)) throw new Error("Sign-in session changed.");
+    return { ok: true, actor: session.actor };
+  } catch {
+    return { ok: false, message: "Google sign-in could not be completed. Please try again." };
+  }
 }

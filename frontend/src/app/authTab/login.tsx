@@ -11,6 +11,7 @@ import AuthFooter from "../../components/authTab/AuthFooter";
 
 import { signInWithEmailPassword, signInWithGoogle } from '../../services/auth';
 import { ensureUserProfile } from '../../services/user';
+import { supabase } from '../../services/supabase';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState("");
@@ -44,13 +45,14 @@ export default function LoginScreen() {
       setSubmitting(true);
       const res = await signInWithGoogle();
       if (!res.ok) {
-        Alert.alert("Google Sign-In", res.message);
+        if (res.code !== "cancelled") Alert.alert("Google Sign-In", res.message);
         return;
       }
-      // Với OAuth, Supabase sẽ callback -> tạo session.
-      // Nếu bạn đã set listener onAuthStateChange (mục 4), nó sẽ tự điều hướng.
-      // Hoặc bạn có thể poll getSession sau vài giây rồi replace:
-      // router.replace("/appTab/groupTab");
+      if (!res.pendingRedirect) {
+        await ensureUserProfile(res.actor).catch(() => {});
+        const { data } = await supabase.auth.getSession();
+        if (res.actor && data.session?.user.id === res.actor) router.replace("/appTab/groupTab");
+      }
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Cannot login with Google");
     } finally {
