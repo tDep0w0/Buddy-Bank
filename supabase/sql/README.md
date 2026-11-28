@@ -23,6 +23,7 @@ of your project, **in order**, after the base schema (tables) already exists.
 | `005_harden_rpcs.sql` | 4 | Hardened SECURITY DEFINER replacements for create/accept/update RPCs |
 | `006_private_receipt_storage.sql` | 4 | Private receipt storage migration owned by the parallel Phase 4 integration worktree; merge before the integrated rehearsal |
 | `007_settlements.sql` | 5 | Add offline settlement history and make unpaid debts derived rows without deleting legacy paid rows |
+| `008_account_deletion.sql` | — | Not prepared: account-retention and pseudonymous financial identity policy needs owner approval first |
 
 Each script is idempotent where possible (`CREATE OR REPLACE`,
 `DROP FUNCTION IF EXISTS`, `DROP POLICY IF EXISTS`, `CREATE OR REPLACE TRIGGER`).
