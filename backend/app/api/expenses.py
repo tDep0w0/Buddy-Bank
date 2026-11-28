@@ -127,8 +127,6 @@ async def update_expense_route(
                 raise _not_found()
             if if_match != f'"{existing.revision}"':
                 raise HTTPException(status_code=412, detail="This expense changed since you opened it. Reload it before editing again.")
-            if existing.items and not expense_data.items:
-                raise HTTPException(status_code=422, detail="Keep at least one item when editing an itemized expense.")
         # The locked expense may keep its existing receipt even when it was
         # uploaded by a different user. A replacement must belong to the actor.
         if expense_data.receipt_image_url != context.receipt_image_url:
@@ -150,7 +148,7 @@ async def update_expense_route(
 async def delete_expense_route(
     current_user: AuthenticatedUser = Depends(get_current_user),
     expense_id: uuid.UUID = ...,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     context, _ = await require_write_context(db, current_user.id, expense_id)
     require_expense_owner(context, current_user.id)

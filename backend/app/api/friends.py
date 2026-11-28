@@ -39,7 +39,7 @@ async def get_friend_financial_summary(
     # and shared groups, but never paid rows or groups either user cannot read.
     result = await db.execute(text("""
         with friends as (
-            select case when user1_id = :actor then user2_id else user1_id end as id
+            select distinct case when user1_id = :actor then user2_id else user1_id end as id
               from public.friend where :actor in (user1_id, user2_id)
         ), shared as (
             select member.user_id as friend_id, g.id, g.name

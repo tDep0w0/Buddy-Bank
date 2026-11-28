@@ -50,6 +50,7 @@ async def test_itemized_edit_keeps_receipt_and_rejects_unowned_replacement(pg, s
         assert created.status_code == 200
         url, headers = f"/api/expenses/{created.json()['id']}", revision(created.json())
         assert (await client.put(url, json={**itemized, "items": None}, headers=headers)).status_code == 422
+        assert (await client.put(url, json={**itemized, "items": None})).status_code == 422
         assert (await client.put(url, json={**itemized, "receipt_image_url": foreign}, headers=headers)).status_code == 403
         edited = await client.put(url, json={**itemized, "description": "Updated lunch"}, headers=headers)
         assert edited.status_code == 200

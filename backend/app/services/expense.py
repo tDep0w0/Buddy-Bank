@@ -261,6 +261,8 @@ async def update_expense(
         return None
     if expense_data.group_id != db_expense.group_id:
         raise ExpenseValidationError("cross-group expense reassignment is not allowed")
+    if db_expense.receipt_item and not expense_data.items:
+        raise ExpenseValidationError("Keep at least one item when editing an itemized expense.")
 
     old_contribution = _contribution_from_stored(db_expense)
     combined_deltas: list[MemberExpense] = combine_member_expenses(
