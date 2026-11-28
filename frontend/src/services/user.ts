@@ -19,14 +19,16 @@ async function readApiError(res: any, fallback: string): Promise<string> {
 export async function updateUserProfile(
   uid: string,
   payload: Partial<UserUpdate>,
+  bootstrap = false,
 ): Promise<void> {
   if (!uid) throw new Error("No active session");
 
   // Live `public.user` only grants SELECT to clients. Saving goes through the
   // backend service-role client, which also creates a missing profile row.
-  const headers = await getAuthHeaders(true);
-  const res = await fetch(`${API_URL}/users/me`, {
-    method: "PUT",
+  const headers = await getAuthHeaders(true, uid);
+  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
+  const res = await fetch(`${API_URL}/users/me${bootstrap ? "/bootstrap" : ""}`, {
+    method: bootstrap ? "POST" : "PUT",
     headers,
     body: JSON.stringify(payload),
   });
@@ -104,7 +106,7 @@ export async function ensureUserProfile(): Promise<void> {
   if (/^[a-z0-9_]{3,24}$/.test(rawUsername)) payload.username = rawUsername;
   if (rawName.length > 0 && rawName.length <= 80) payload.realname = rawName;
 
-  await updateUserProfile(user.id, payload);
+  await updateUserProfile(user.id, payload, true);
 }
 
 async function fileUriToDataUrl(fileUri: string): Promise<string> {

@@ -244,7 +244,7 @@ export default function ProfileTab() {
 
       {profileMissing ? (
         <Text style={styles.missingNotice}>
-          Chưa có hồ sơ cho tài khoản này. Nhấn Edit rồi Save để tạo.
+          Your profile is not set up yet. Choose an available username under Edit and save your profile.
         </Text>
       ) : null}
 
