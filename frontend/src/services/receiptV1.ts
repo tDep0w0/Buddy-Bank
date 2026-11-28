@@ -45,18 +45,22 @@ export function reconcile(summary: ReceiptSummary, lines: Pick<LineDetail, "line
   if (!base.length || subtotal !== amount(summary.subtotal) || discount > subtotal) {
     throw new Error("Receipt items, subtotal or discount do not reconcile.");
   }
+  // Match the server's largest-remainder allocator exactly: a zero-value line
+  // cannot receive a share of an adjustment. Giving it a synthetic weight of
+  // one made this preview accept receipts that the save-time API rejected.
+  const positiveWeights = () => Object.fromEntries(
+    base.map((value, index) => [String(index), value] as const).filter(([, value]) => value > 0),
+  );
   if (discount) {
     const cuts = Object.fromEntries(
-      allocateWeighted(discount, Object.fromEntries(base.map((value, index) => [String(index), Math.max(value, 1)])))
-        .map((row) => [row.user_id, row]),
+      allocateWeighted(discount, positiveWeights()).map((row) => [row.user_id, row]),
     );
     for (let index = 0; index < base.length; index++) base[index] -= cuts[String(index)]?.amount_cents ?? 0;
   }
   if (extras) {
     if (!base.some(Boolean)) throw new Error("Adjustments cannot be distributed across a zero net subtotal.");
     const add = Object.fromEntries(
-      allocateWeighted(extras, Object.fromEntries(base.map((value, index) => [String(index), Math.max(value, 1)])))
-        .map((row) => [row.user_id, row]),
+      allocateWeighted(extras, positiveWeights()).map((row) => [row.user_id, row]),
     );
     for (let index = 0; index < base.length; index++) base[index] += add[String(index)]?.amount_cents ?? 0;
   }

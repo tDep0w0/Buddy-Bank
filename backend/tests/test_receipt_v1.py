@@ -65,3 +65,17 @@ def test_item_specific_discount_is_not_subtracted_twice():
     assert payables(summary, [{"quantity": 2, "unit_price": "15.00", "line_total": "25.00", "discount": "5.00"}]) == [2500]
     with pytest.raises(ValueError, match="do not match"):
         payables(summary, [{"quantity": 2, "unit_price": "15.00", "line_total": "20.00", "discount": "5.00"}])
+
+
+def test_zero_value_line_is_not_a_synthetic_allocation_weight():
+    # The frontend preview must produce these exact payables too; see
+    # frontend/src/services/receiptV1.test.ts and the save-time integration test.
+    summary = {**SUMMARY, "subtotal": "0.01", "tax": "0.01", "tip": "0.00", "fees": "0.00",
+               "discount": "0.00", "confirmed_total": "0.02"}
+    lines = [{"quantity": None, "unit_price": None, "line_total": "0.00", "discount": None},
+             {"quantity": None, "unit_price": None, "line_total": "0.01", "discount": None}]
+    assert payables(summary, lines) == [0, 2]
+    discount = {**summary, "subtotal": "1.00", "tax": "0.00", "confirmed_total": "0.99", "discount": "0.01"}
+    lines = [{"quantity": None, "unit_price": None, "line_total": "0.00", "discount": None},
+             {"quantity": None, "unit_price": None, "line_total": "1.00", "discount": None}]
+    assert payables(discount, lines) == [0, 99]

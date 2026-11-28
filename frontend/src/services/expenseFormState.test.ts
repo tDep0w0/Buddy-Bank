@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import { canManageExpense, historicalParticipantsActive, hydrateExpense, isValidReviewItem, itemAllocations, refreshParticipants } from "./expenseFormState";
+import { allocationFor } from "./itemAllocation";
+import { defaultTotals, reconcile, totalsToSummary } from "./receiptV1";
 import type { ExpenseReadDto } from "../types/expenseApi";
 
 const split = (user_id: string, amount: string) => ({ id: user_id, expense_id: "expense", receipt_item_id: null, user_id, amount, created_at: "2026-11-01" });
@@ -37,4 +39,13 @@ it("keeps edited dates, allocations and selections independent of refreshed memb
   expect(historicalParticipantsActive(expense, new Set(["payer", "alice", "carol"]))).toBe(false);
   expect(historicalParticipantsActive(expense, new Set(["payer", "alice", "bob"]))).toBe(true);
   expect(hydrateExpense(expense).occurredOn).toBeNull();
+});
+
+it("supports manual itemized entry without an extraction or AI values", () => {
+  const totals = { ...defaultTotals([{ priceCents: 1200 }, { priceCents: 600 }]), taxCents: 90, confirmedTotalCents: 1890 };
+  expect(totals.source).toBe("manual");
+  expect(reconcile(totalsToSummary(totals), [{ line_total: "12.00" }, { line_total: "6.00" }])).toEqual([1260, 630]);
+  const item = { id: "i", name: "Two drinks", priceCents: 1260, sharedWith: ["alice", "bob"], mode: "shares" as const, weights: { alice: 2, bob: 1 } };
+  expect(allocationFor(item)).toEqual([{ user_id: "alice", amount_cents: 840 }, { user_id: "bob", amount_cents: 420 }]);
+  expect(isValidReviewItem({ ...item, allocations: allocationFor(item) })).toBe(true);
 });

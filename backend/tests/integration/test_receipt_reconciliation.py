@@ -74,6 +74,37 @@ async def test_reconciled_receipt_persists_exact_metadata_and_blocks_mismatch(pg
         assert await _balances(pg) == {A: Decimal("31.75"), B: Decimal("-31.75"), C: Decimal(0)}
 
 
+async def test_zero_value_receipt_line_saves_with_backend_exact_payables(pg, session_factory):
+    # Mirrors the frontend preview regression: zero-value items must not receive
+    # a synthetic allocation weight when tax is distributed.
+    await _setup_post_migration(pg)
+    summary = {
+        **SUMMARY, "subtotal": "0.01", "tax": "0.01", "tip": "0.00", "fees": "0.00",
+        "discount": "0.00", "extracted_total": "0.02", "confirmed_total": "0.02",
+    }
+    lines = [
+        {"quantity": None, "unit_price": None, "line_total": "0.00", "discount": None},
+        {"quantity": None, "unit_price": None, "line_total": "0.01", "discount": None},
+    ]
+    body = {
+        **_payload(
+            amount="0.02",
+            splits=shares((A, "0.02")),
+            items=[
+                {"name": "Free sample", "price": "0.00", "line_detail": lines[0],
+                 "allocation_rule": {"mode": "equal", "weights": {str(A): 1}}, "splits": shares((A, "0.00"))},
+                {"name": "Paid item", "price": "0.02", "line_detail": lines[1], "splits": shares((A, "0.02"))},
+            ],
+        ),
+        "receipt_summary": summary,
+    }
+    async with make_expense_client(session_factory, A) as client:
+        created = await client.post("/api/expenses/", json=body)
+        assert created.status_code == 200, created.text
+        assert [item["price"] for item in created.json()["items"]] == ["0.00", "0.02"]
+    assert await _balances(pg) == {A: Decimal(0), B: Decimal(0), C: Decimal(0)}
+
+
 async def test_item_quantity_rule_splits_three_drinks_exactly(pg, session_factory):
     await _setup_post_migration(pg)
     line = {"quantity": 3, "unit_price": "6.00", "line_total": "18.00", "discount": None}

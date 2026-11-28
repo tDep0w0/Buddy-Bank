@@ -5,6 +5,7 @@ import SectionTitle from "./SectionTitle";
 import ItemRow from "./ItemRow";
 import { router } from "expo-router";
 import { reviewStore } from "@/services/reviewStore";
+import { assignBatch, needsAllocationWarning, toggleId } from "@/services/reviewItemSelection";
 import type { ReviewItem, ReviewMember } from "@/services/receiptDrafts";
 
 type Props = { items: ReviewItem[]; members: ReviewMember[]; draftId: string };
@@ -13,17 +14,10 @@ export default function ItemsList({ items, members, draftId }: Props) {
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [targets, setTargets] = useState<Set<string>>(new Set());
-  const toggle = (set: Set<string>, id: string) => {
-    const next = new Set(set);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  };
   const assign = () => {
     if (!targets.size || !selected.size) return;
-    const apply = () => reviewStore.changeItems(draftId, (rows) => rows.map((row) => selected.has(row.id)
-      ? { ...row, sharedWith: [...targets], mode: "equal", weights: undefined, allocations: undefined }
-      : row));
-    if (items.some((row) => selected.has(row.id) && row.allocations?.length)) {
+    const apply = () => reviewStore.changeItems(draftId, (rows) => assignBatch(rows, selected, targets));
+    if (needsAllocationWarning(items, selected)) {
       Alert.alert("Replace allocations?", `Reassign ${selected.size} selected item(s) to ${targets.size} participant(s)? Existing exact amounts will be cleared.`, [
         { text: "Cancel" }, { text: "Replace", style: "destructive", onPress: apply },
       ]);
@@ -49,7 +43,7 @@ export default function ItemsList({ items, members, draftId }: Props) {
         <Text style={styles.hint}>Assign selected items to:</Text>
         <View style={styles.wrap}>
           {members.map((member) => (
-            <TouchableOpacity key={member.id} onPress={() => setTargets(toggle(targets, member.id))} accessibilityState={{ selected: targets.has(member.id) }}>
+            <TouchableOpacity key={member.id} onPress={() => setTargets(toggleId(targets, member.id))} accessibilityState={{ selected: targets.has(member.id) }}>
               <Text style={[styles.chip, targets.has(member.id) && styles.chipOn]}>{member.name}</Text>
             </TouchableOpacity>
           ))}
@@ -58,7 +52,7 @@ export default function ItemsList({ items, members, draftId }: Props) {
       </View> : null}
       {items.map((item) => (
         <View key={item.id}>
-          <TouchableOpacity disabled={!batch} onPress={() => setSelected(toggle(selected, item.id))} style={styles.rowWrap}>
+          <TouchableOpacity disabled={!batch} onPress={() => setSelected(toggleId(selected, item.id))} style={styles.rowWrap}>
             {batch ? <Text style={styles.check}>{selected.has(item.id) ? "☑" : "☐"}</Text> : null}
             <ItemRow item={item} onEdit={() => { if (!batch) router.push({ pathname: "/otherTab/review-item/edit-item", params: { draftId, itemId: item.id } }); }} />
           </TouchableOpacity>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseStructuredReceipt, reconcile, summaryToTotals, toLedgerLines,
+  defaultTotals, parseStructuredReceipt, reconcile, summaryToTotals, toLedgerLines,
   toReceiptSummary, totalsToSummary, itemLineDetail,
 } from "./receiptV1";
 
@@ -53,10 +53,27 @@ describe("structured receipt reconciliation", () => {
     expect(() => toReceiptSummary(parseStructuredReceipt({ ...extraction(), currency: "EUR" }))).toThrow("USD");
   });
 
+  it("matches the server when a zero-value line cannot share an adjustment", () => {
+    // Regression: a synthetic weight of one made the preview accept payables
+    // [1, 1] while the save-time API computed [0, 2] and returned 422.
+    expect(reconcile({ ...summary, subtotal: "0.01", tax: "0.01", tip: "0.00", fees: "0.00", confirmed_total: "0.02" },
+      [{ line_total: "0.00" }, { line_total: "0.01" }])).toEqual([0, 2]);
+    expect(reconcile({ ...summary, subtotal: "1.00", discount: "0.01", tax: "0.00", tip: "0.00", fees: "0.00", confirmed_total: "0.99" },
+      [{ line_total: "0.00" }, { line_total: "1.00" }])).toEqual([0, 99]);
+  });
+
   it("preserves the raw line total when a reconciled payable is stored", () => {
     expect(itemLineDetail({
       id: "i", name: "Fries", priceCents: 1270, lineTotalCents: 1000,
       sharedWith: ["a"], quantity: 1, unitPriceCents: 1000, discountCents: null,
     })).toEqual({ quantity: 1, unit_price: "10.00", line_total: "10.00", discount: null });
+  });
+
+  it("keeps an attached receipt usable with manual itemized totals and no AI", () => {
+    const totals = { ...defaultTotals([{ priceCents: 500 }, { priceCents: 300 }]), taxCents: 40, confirmedTotalCents: 840 };
+    const saved = totalsToSummary(totals);
+    expect(saved.source).toBe("manual");
+    expect(saved.confirmed_total).toBe("8.40");
+    expect(reconcile(saved, [{ line_total: "5.00" }, { line_total: "3.00" }])).toEqual([525, 315]);
   });
 });
