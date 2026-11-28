@@ -27,14 +27,14 @@ Required names:
 - `frontend/.env`: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, optionally `EXPO_PUBLIC_API_URL` (default `http://localhost:8000/api`).
 
 For a physical device, replace `localhost` with your Mac LAN IP, for example
-`http://192.168.1.20:8000/api`.
+`http://10.0.0.248:8000/api` (`ipconfig getifaddr en0`).
 
 ## 2. Start the backend
 
 ```bash
 cd backend
 source venv/bin/activate          # or: python3 -m venv venv && pip install -r requirements.lock
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 In another shell:
@@ -69,7 +69,7 @@ reports `18/18 checks passed`.
 
 ```bash
 cd frontend
-npx expo start
+npx expo start --host lan
 ```
 
 Scan the QR code with Expo Go on the same Wi-Fi. The current packages

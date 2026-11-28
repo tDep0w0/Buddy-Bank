@@ -6,6 +6,7 @@
 
 - Frontend targets **Expo SDK 54 / React Native 0.81.5**. CI pins Node `22.23.5` / npm `10.9.9` and uses `npm ci`.
 - Expense CRUD, receipt scanning, user search, signup/login/profile flows and offline settlement are wired to real APIs.
+- All phase branches are integrated into `main`; the final profile/avatar fixes were merged from `feat/phase4-chi-phi`.
 - SQL migrations `001`–`007` are prepared and rehearsed on disposable PostgreSQL, but **none has been applied to live Supabase**. See [`supabase/sql/README.md`](supabase/sql/README.md).
 - Public deployment, app-store publishing and account/group deletion remain deferred.
 - Local iOS Simulator launch requires a full Xcode installation; only Command Line Tools are present on the current Mac.
@@ -28,7 +29,7 @@
 | Backend | Python 3.12, FastAPI, SQLAlchemy async, Pydantic v2 |
 | Database | Supabase PostgreSQL; local disposable PostgreSQL 16 for tests |
 | Auth | Supabase Auth (email/password + Google) |
-| Storage | Supabase Storage, private `receipts` bucket |
+| Storage | Supabase Storage: private `receipts` bucket, public `avatars` bucket (created on first avatar upload) |
 | AI | OpenRouter for receipt parsing |
 
 ## Prerequisites
@@ -41,33 +42,83 @@
 
 ## Local startup
 
-See [`docs/local-demo-guide.md`](docs/local-demo-guide.md) for the exact command sequence and E2E checklist.
+Use two terminals from the repository root. For a physical phone, the backend
+must listen on all interfaces and the frontend must use your Mac's LAN IP
+instead of `localhost`.
 
-Backend:
+See [`docs/local-demo-guide.md`](docs/local-demo-guide.md) for the longer E2E checklist.
+
+### 1. Configure environment files
+
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+```
+
+Fill in:
+
+- `backend/.env`: Supabase URL + **service-role** key, direct DB credentials, OpenRouter key.
+- `frontend/.env`: Supabase URL + **anon/publishable** key only, and `EXPO_PUBLIC_API_URL`.
+
+Never commit either `.env` file.
+
+Find the LAN IP of the machine running the backend:
+
+```bash
+ipconfig getifaddr en0    # macOS; use en1 if your Wi-Fi interface differs
+```
+
+Then set in `frontend/.env`:
+
+```dotenv
+EXPO_PUBLIC_API_URL=http://10.0.0.248:8000/api
+```
+
+Replace `10.0.0.248` with your actual IP. `localhost` only works when the app
+runs on the same machine (simulator/web), not on a physical phone.
+
+### 2. Backend (Python venv)
 
 ```bash
 cd backend
-python -m venv venv
-source venv/bin/activate
+python3 -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+python -m pip install --upgrade pip
 pip install -r requirements.lock
-cp .env.example .env       # fill values locally; never commit .env
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Verify: `curl http://127.0.0.1:8000/health` → `{"status":"ok"}`.
+Verify in another shell:
 
-Frontend:
+```bash
+curl http://127.0.0.1:8000/health                       # {"status":"ok"}
+curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/docs   # 200
+```
+
+Use `--host 127.0.0.1` instead of `0.0.0.0` if you only need local
+simulator/web access.
+
+### 3. Frontend (Expo Go)
 
 ```bash
 cd frontend
-npm ci
-cp .env.example .env       # set EXPO_PUBLIC_SUPABASE_URL / KEY / API_URL
-npx expo install --check
-npx expo-doctor
-npx expo start
+npm ci                            # CI-equivalent; do not replace with npm install
+npx expo start --host lan
 ```
 
-Press `i` for iOS Simulator (requires Xcode), `a` for Android Emulator, or scan the QR code with Expo Go. Expo Go is sufficient for the current dependency set; a native development build is not required unless custom native code is added. Use your Mac LAN IP instead of `localhost` in `EXPO_PUBLIC_API_URL` when testing on a physical device.
+Scan the QR code with Expo Go on the same Wi-Fi. Press `i` for iOS Simulator
+(requires full Xcode) or `a` for Android Emulator. Expo Go is sufficient for the
+current dependency set; a native development build is only needed if custom
+native code is added later.
+
+Optional checks before a demo:
+
+```bash
+npx expo install --check
+npm run lint
+npm run typecheck
+npm test
+```
 
 ## API endpoints
 
@@ -77,6 +128,8 @@ Press `i` for iOS Simulator (requires Xcode), `a` for Android Emulator, or scan 
 | `POST` | `/api/receipts/` | Analyze an uploaded private receipt path with OpenRouter |
 | `GET` | `/api/receipts/signed-url` | Authorize and sign an existing receipt object path |
 | `POST` | `/api/users/?q=<query>` | Search users (requires bearer token) |
+| `PUT` | `/api/users/me` | Create or update the current user's profile (requires bearer token) |
+| `POST` | `/api/users/me/avatar` | Upload an avatar; creates the public `avatars` bucket on first use |
 | `POST` | `/api/expenses/` | Create expense with exact decimal strings |
 | `GET` | `/api/expenses/{id}` | Get expense details |
 | `PUT` | `/api/expenses/{id}` | Update an expense |
@@ -113,6 +166,7 @@ CI runs both jobs with a disposable `postgres:16-alpine` service and no Supabase
 ## Remaining limitations
 
 - Live migrations and dashboard policy changes still need explicit approval and a maintenance window.
+- The SQL signup trigger is not applied live; missing profiles are bootstrapped by the backend on signup/login/profile load instead.
 - Live ledger drift (`236.00`) requires human review before `002`; the reconciliation script is prepared but not applied.
 - Migration `003` needs separate technical-lead approval; account deletion/pseudonymous identity remains a deferred design decision.
 - iOS Simulator cannot start until Xcode is installed and selected.
