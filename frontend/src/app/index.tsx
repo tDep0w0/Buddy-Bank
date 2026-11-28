@@ -36,6 +36,6 @@ export default function Index() {
   }
 
   return (
-    <Redirect href={hasSession ? "/appTab/groupTab" : "/authTab/login"} />
+    <Redirect href={hasSession ? "/appTab/home" : "/authTab/login"} />
   );
 }

@@ -1,6 +1,6 @@
 # Test strategy
 
-**Phase 10 checkpoint:** **251 PostgreSQL/backend and 125 frontend tests passed** (see [exact evidence](PHASE-10-REPORT.md)); retained checkpoints were Phase 9 `236/66`, Phase 8 `218/59`, Phase 7 `203/47`. Upgrade integration tests start from legacy fixtures and verify pre-010 hashes, paid history, and simultaneous lifecycle/financial requests against real PostgreSQL. Fresh install uses the exact sanitized renderer in a separate schema rehearsal. Auth exchanges, receipt AI and Storage calls are mocked or represented by stand-ins locally. The [isolated Supabase runbook](SUPABASE-TEST-SETUP.md) defines actual provider/Storage, Simulator/iPhone and multi-account E2E; a render or `/health` response cannot satisfy those gates.
+**Phase 11 checkpoint:** **251 PostgreSQL/backend and 253 frontend tests passed** (see [exact evidence](PHASE-11-REPORT.md)); retained checkpoints were Phase 10 `251/125`, Phase 9 `236/66`, Phase 8 `218/59`, Phase 7 `203/47`. Upgrade integration tests start from legacy fixtures and verify pre-010 hashes, paid history, and simultaneous lifecycle/financial requests against real PostgreSQL. Fresh install uses the exact sanitized renderer in a separate schema rehearsal. Auth exchanges, receipt AI and Storage calls are mocked or represented by stand-ins locally. The [isolated Supabase runbook](SUPABASE-TEST-SETUP.md) defines actual provider/Storage, Simulator/iPhone and multi-account E2E; a render or `/health` response cannot satisfy those gates.
 
 Use unit tests for exact arithmetic, validators, DTOs, drafts and navigation decisions. Integration tests exercise FastAPI + PostgreSQL transactions, authorization and two-request races; test absence of unauthorized writes as well as response status. Keep RLS/RPC/Storage SQL rehearsals separate from actual Supabase integration. Run unit and database suites before checkpoints; no silent skips when integration is expected.
 
@@ -18,6 +18,12 @@ Phase 10 adds these local layers:
 - Payment lifecycle: borrower report with no balance effect, recipient confirmation under group lock with single application, dispute/cancel, append-only full-reversal corrections with approval/rejection, `410` retired direct-write route, idempotency and stale-actor guards.
 - Authorized reads: global incoming/outgoing reports, global/group/friend activity, per-group debts, legacy paid history, archived read-only behavior and status filters.
 - Frontend units: authenticated actor-bound fetch wrapper, exact payment form/intent validation, finance projections, payment workflow, debt and friend API contracts. Baseline was `76 passed across 16 files`; Phase 10 added 49 tests for `125 passed across 22 files`. The historical `66` was the Phase 9 checkpoint and `19` was a subset, not a full-suite count.
+
+Phase 11 adds these local layers (backend unchanged):
+
+- Service helpers: complete-authorized Home projection, eligible Add Expense contexts, activity links, stable activity ordering, gross per-group balance cards, complete-only spending summaries and privacy-safe receipt cache keys. No partial total, transfer-as-spending, cross-group netting or relabeled legacy settlement.
+- State helpers: view phases with background refresh preservation, actor-scoped sync invalidation, sanitized error classes, toast queue, consequence confirmations, dirty-navigation decisions, keyboard/layout/motion/haptic/offline/string/a11y helpers.
+- Frontend units: Phase 11 added 128 tests over Phase 10 — `54 state`, `69 service`, `5 theme` — for `253 passed across 43 files`. Real hosted/device/VoiceOver/hardware checks remain explicitly BLOCKED.
 
 ```bash
 docker run --rm -d --name buddy-bank-product-test \
