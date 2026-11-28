@@ -27,6 +27,24 @@ never be present in a request body (`extra="forbid"`).
 | `401` | Missing, malformed, invalid, expired, or unusable bearer token. |
 | `503` | Auth service/network failure while validating the token; not an authorization decision. |
 
+### Receipt endpoints (router prefix `/api/receipts`)
+
+These use the same Bearer credential. They accept a durable object `path`, not a URL, and
+verify group membership before touching storage or the AI provider. Authorization is
+split by lifecycle stage:
+
+| Method | Path | Success | Notes |
+|---|---|---|---|
+| `GET` | `/signed-url?group_id=<uuid>&path=<object-path>` | `200 { signedUrl, expiresIn }` | **Viewing an attached receipt.** Requires current group membership and an expense in that group referencing the exact path. Any current member may view it; object ownership is not required. Returns a fresh 300-second signed URL after path, size, MIME and real-byte checks. |
+| `POST` | `/?group_id=<uuid>&path=<object-path>` | `200` AI JSON | **Analyzing/attaching an unbound receipt.** Requires group membership **and** object ownership, then sends only the freshly signed internal URL to OpenRouter. |
+
+`403` means the caller is not a group member, the path belongs to another group, or an
+unbound object is owned by someone else; `422` rejects arbitrary
+URLs/traversal/invalid object names; `404` means the object is missing or the path is not
+attached to an expense in the group. The backend never fetches a caller-supplied URL and
+never persists signed/public URLs: the frontend converts historical URLs back to the
+durable object path, and the signer regenerates a short-lived URL per authorized request.
+
 ## 2. Endpoints
 
 | Method | Path | Success | Notes |
@@ -68,7 +86,7 @@ the same generic `404 {"detail":"Expense not found"}`.
 | `category` | enum string | One of `general`, `fd`, `transport`, `shopping`, `entertainment`. |
 | `splits` | `ExpenseSplitCreate[]` | Non-empty; unique `user_id`; sum must equal `amount`. Canonical allocation. |
 | `items` | `ReceiptItemCreate[] \| null` | Optional. Each item must reconcile exactly; see §5. |
-| `receipt_image_url` | string \| null | Optional. |
+| `receipt_image_url` | string \| null | Optional durable private-object path `<group_id>/<uuid>.<ext>` (`jpg`/`jpeg`/`png`/`webp`), never a signed or public URL. |
 | `created_by` | **forbidden** | Server-owned. Sending it makes the body invalid (`422`). |
 
 Example:
@@ -212,3 +230,11 @@ FastAPI guards. Before client release, deployed RLS and grants must be verified 
 writes must be revoked so `created_by` and balances cannot be assigned by a client. The
 prepared proposal is `supabase/sql/004_expense_rls_grants_proposal.sql`. It has not been
 applied to any remote database.
+
+Derived member spend is repaired, if needed, by the separate transactional script
+`supabase/sql/reconcile_user_group_expense.sql` before `002`. It writes only
+`user_group.expense` from canonical top-level allocations and preserves expenses,
+allocations, balances and debt rows; it does not apply the historical paid `70.00` debt
+or create settlement events. The complete prepared order is `001`–`007`, with
+`007_settlements.sql` supplied by Codex for the Phase 5 settlement decision. No script
+has been applied to live Supabase.
