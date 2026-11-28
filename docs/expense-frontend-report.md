@@ -59,5 +59,6 @@ Request gửi amount/price/split dưới dạng chuỗi decimal hai chữ số, 
 - `963b880` — `feat(expenses): add typed API client and cent helpers`
 - `4621977` — `feat(expenses): wire manual and receipt review flows`
 - `1791089` — `feat(expenses): show API details and owner deletion`
+- `90db2c2` — `fix(expenses): use group membership user relation`
 
-Báo cáo này được commit riêng sau ba commit implementation trên.
+Báo cáo được commit riêng sau các commit implementation trên.
