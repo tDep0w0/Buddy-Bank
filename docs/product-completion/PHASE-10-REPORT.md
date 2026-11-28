@@ -71,7 +71,7 @@ Fresh install of `001`–`007` and `009`–`018`, required indexes/grants, `$100
 - **BLOCKED:** hosted Auth, RLS, PostgREST RPC, Storage, private bucket, generated types, migration application and multi-account E2E.
 - **BLOCKED:** authenticated mobile flows, two-device refresh, physical iPhone, real camera/gallery, payment-provider receipts and live financial writes.
 - **IMPLEMENTED, not VERIFIED:** new screens and interaction states passed lint/typecheck/unit tests and iOS export; no visual/device acceptance is claimed.
-- iOS export succeeded on this Mac. Simulator rendering with the current Phase 10 bundle was not usable because Expo CLI could not determine the Simulator app id (`xcode-select` points away from `/Applications/Xcode.app`); earlier unauthenticated simulator smoke is not evidence for these new screens.
+- iOS export succeeded on this Mac. Expo Go 54 on the booted iPhone 16 Plus rendered the current iOS bundle from a dummy loopback configuration (`iOS Bundled 749ms`, 1514 modules); OCR of the screenshot showed the sign-in screen (`Welcome Back`, Email, Password, Login, Google, Sign Up). This confirms an unauthenticated render only; no Phase 10 screen or authenticated financial flow was exercised. `npx expo start --ios` could not auto-open Simulator because `xcode-select` points away from `/Applications/Xcode.app`, so the bundle was opened via `simctl openurl`.
 
 ## Acceptance
 

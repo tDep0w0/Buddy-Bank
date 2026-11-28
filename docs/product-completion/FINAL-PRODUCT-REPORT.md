@@ -19,7 +19,7 @@ Phases 7–10 are locally **IMPLEMENTED / TESTED** on `feat/product-completion`:
 - Mobile tooling: `npx expo install --check` → dependencies up to date; `npx expo-doctor` → 18/18; iOS export → 1390 modules, `entry-05b89ff1e1c825a54d32fe23f8c07f98.hbc` (4.33 MB).
 - GitHub Actions: pending PR at this checkpoint; `.github/workflows/ci.yml` mirrors backend pytest+PostgreSQL, frontend `npm ci`/lint/typecheck/test and gitleaks. Device/Hosted checks are local-only evidence and are not CI claims.
 - BLOCKED: hosted Auth, RLS, PostgREST RPC, Storage, private bucket, generated types, migrations, approved provider extraction; authenticated mobile E2E, multi-device refresh, physical iPhone, real camera/gallery, VoiceOver/real accessibility and reduced-motion/haptic/cache verification.
-- Simulator: earlier unauthenticated renders are not acceptance evidence for Phase 10 screens. Current Expo CLI could not determine the Simulator app id because `xcode-select` points away from `/Applications/Xcode.app`; no authenticated simulator pass is claimed.
+- Simulator: Expo Go 54 on the booted iPhone 16 Plus rendered the current iOS bundle from dummy loopback configuration (`iOS Bundled 749ms`, 1514 modules); OCR showed the sign-in screen only. `npx expo start --ios` could not auto-open Simulator because `xcode-select` points away from `/Applications/Xcode.app`, so the URL was opened with `simctl`. No authenticated Phase 10 screen or financial flow was exercised.
 
 ## 13–14. Startup and Git
 
