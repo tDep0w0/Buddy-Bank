@@ -93,7 +93,7 @@ export async function getGroupInfo(groupId: string, userId: string) {
 export async function getGroupMembers(groupId: string) {
   const { data, error } = await supabase
     .from("user_group")
-    .select("user_id, user:user_id (id, username, realname, image_url)")
+    .select("user_id, user:user (id, username, realname, image_url)")
     .eq("group_id", groupId)
     .order("user_id");
   if (error) throw error;
