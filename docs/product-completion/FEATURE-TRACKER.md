@@ -67,22 +67,22 @@ Statuses apply to the full acceptance criteria, not just code presence. `TESTED`
 
 | ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| E01 | Outgoing requests | T06 | NOT STARTED | Separate outgoing/incoming and correct states | — |
-| E02 | Cancel request | E01 T06 | NOT STARTED | Sender only; concurrent accept/cancel atomic | — |
-| E03 | Remove friendship | T06 | NOT STARTED | Scoped removal preserves shared financial history | — |
-| E04 | Friend detail | E05 E06 F08 | NOT STARTED | Authorized summary, avatar, debts, shared groups, activity | — |
-| E05 | Shared groups | B04 B09 | NOT STARTED | Scope to shared membership, include eligible archive/history | — |
-| E06 | Group-specific balances | A03 F02 | NOT STARTED | Gross debts by group, no implied cross-group settlement | — |
-| E07 | Direct expenses | B01 E03 T12 | NOT STARTED | One canonical pair, reuse expense authorization and accounting | — |
-| E09 | Request badge | E01 H03 | NOT STARTED | Accurate pending total after mutations/refresh | — |
-| F01 | Partial settlement | T01 A11 | NOT STARTED | $100 − $40 = $60, no overpay, stale or invalid actor | — |
-| F02 | Group debt graph | B01 | NOT STARTED | Authorized scoped relationships and personal view | — |
-| F03 | Global summary | F02 E07 | NOT STARTED | Gross owed/receivable + net, no double-counts across all pages | — |
-| F04 | Payment method and notes | F01 | NOT STARTED | Optional validated metadata, no actual transfers | — |
-| F05 | Payment date | F01 | NOT STARTED | Calendar date distinct from created time, legacy NULL | — |
-| F06 | Settlement reversal | F01 F07 T12 | NOT STARTED | Linked corrections, cannot reverse twice or beyond original | — |
-| F07 | Recipient confirmation | F01 | NOT STARTED | Reported/confirmed/disputed with single application, legacy unknown | — |
-| F08 | Financial timeline | A01 C11 F06 | NOT STARTED | Authorized append-only activity with delete/update/refund/settlement snapshots | — |
+| E01 | Outgoing requests | T06 | TESTED | Separate outgoing/incoming and correct states | `test_friendship_lifecycle`, `friend.test.ts`; API contract |
+| E02 | Cancel request | E01 T06 | TESTED | Sender only; concurrent accept/cancel atomic | `test_friendship_lifecycle`, advisory pair lock; no hosted E2E |
+| E03 | Remove friendship | T06 | TESTED | Scoped removal preserves shared financial history | `test_friendship_lifecycle`; migration rehearsal |
+| E04 | Friend detail | E05 E06 F08 | IMPLEMENTED | Authorized summary, avatar, debts, shared groups, activity | `friendDetail.tsx`; static checks only, no device run |
+| E05 | Shared groups | B04 B09 | TESTED | Scope to shared membership, include eligible archive/history | `test_friend_balances`, `finance.test.ts` |
+| E06 | Group-specific balances | A03 F02 | TESTED | Gross debts by group, no implied cross-group settlement | `test_settlement_lifecycle`, `test_friend_financial_summary` |
+| E07 | Direct expenses | B01 E03 T12 | TESTED | One canonical pair, reuse expense authorization and accounting | `test_direct_context_requires_friendship_is_canonical_and_two_person`, `friend.test.ts` |
+| E09 | Request badge | E01 H03 | TESTED | Accurate pending total after mutations/refresh | `friendBadgeStore`, `friend.test.ts`; account-scoped |
+| F01 | Partial settlement | T01 A11 | TESTED | $100 − $40 = $60, no overpay, stale or invalid actor | `test_settlement_lifecycle`, `paymentForm.test.ts` |
+| F02 | Group debt graph | B01 | TESTED | Authorized scoped relationships and personal view | `test_settlement_lifecycle`, `debt.test.ts` |
+| F03 | Global summary | F02 E07 | TESTED | Gross owed/receivable + net, no double-counts across all pages | `test_settlement_lifecycle`, `finance.test.ts` |
+| F04 | Payment method and notes | F01 | TESTED | Optional validated metadata, no actual transfers | `paymentForm.test.ts`, `paymentWorkflow.test.ts` |
+| F05 | Payment date | F01 | TESTED | Calendar date distinct from created time, legacy NULL | `paymentForm.test.ts`, `test_settlement_lifecycle` |
+| F06 | Settlement reversal | F01 F07 T12 | TESTED | Linked corrections, cannot reverse twice or beyond original | `test_settlement_lifecycle`, `paymentWorkflow.test.ts` |
+| F07 | Recipient confirmation | F01 | TESTED | Reported/confirmed/disputed with single application, legacy unknown | `test_settlement_lifecycle`, migration rehearsal |
+| F08 | Financial timeline | A01 C11 F06 | TESTED | Authorized append-only activity with delete/update/refund/settlement snapshots | `test_group_debts_and_activity_scoping`, `finance.test.ts` |
 
 ## Phase 11
 
