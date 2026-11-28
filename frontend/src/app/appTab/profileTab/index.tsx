@@ -27,6 +27,7 @@ import { supabase } from "@/services/supabase";
 import { Database } from "@/types/database";
 import { signOut } from '@/services/auth';
 import {
+  ensureUserProfile,
   getUserProfile,
   updateUserProfile,
   uploadAvatar,
@@ -99,15 +100,29 @@ export default function ProfileTab() {
         }
         setUid(id);
 
-        const profile = await getUserProfile(id);
+        const applyProfile = (p: UserProfile) => {
+          setServerProfile(p);
+          setProfileMissing(!p.exists);
+          setEmail(p.email || "");
+          setName(p.realname || "");
+          setUsername(p.username || "");
+          setAvatar(avatarFromImageUrl(p.image_url));
+        };
+
+        let profile = await getUserProfile(id);
         if (!mounted) return;
 
-        setServerProfile(profile);
-        setProfileMissing(!profile.exists);
-        setEmail(profile.email || "");
-        setName(profile.realname || "");
-        setUsername(profile.username || "");
-        setAvatar(avatarFromImageUrl(profile.image_url));
+        // Legacy accounts may have an auth user but no public.user row.
+        if (!profile.exists) {
+          try {
+            await ensureUserProfile();
+            profile = await getUserProfile(id);
+          } catch {
+            // Keep the notice; Save will retry the bootstrap.
+          }
+        }
+        if (!mounted) return;
+        applyProfile(profile);
       } catch (e: any) {
         Alert.alert("Error", e?.message ?? "Failed to load profile");
       } finally {

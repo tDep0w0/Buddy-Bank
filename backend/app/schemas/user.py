@@ -9,3 +9,9 @@ class ProfileUpdate(BaseModel):
     )
     realname: str | None = Field(default=None, min_length=1, max_length=80)
     image_url: str | None = None
+
+
+class AvatarUpload(BaseModel):
+    """A base64 data URL for the caller's avatar."""
+
+    data_url: str = Field(min_length=1, max_length=8 * 1024 * 1024)

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Alert, ScrollView, StyleSheet, Image, View } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../../services/supabase";
+import { ensureUserProfile } from "../../services/user";
 import { Colors } from "../../constants/colors";
 
 import AuthHeader from "../../components/authTab/AuthHeader";
@@ -27,7 +28,8 @@ export default function SignupScreen() {
       Alert.alert("Weak password", "Password must be at least 8 characters.");
       return;
     }
-    if (!/^[a-z0-9_]{3,24}$/i.test(userName.trim())) {
+    const usernameTrim = userName.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,24}$/.test(usernameTrim)) {
       Alert.alert("Invalid username", "Use 3–24 letters, numbers or underscores.");
       return;
     }
@@ -45,7 +47,7 @@ export default function SignupScreen() {
         options: {
           data: {
             full_name: name.trim(),
-            username: userName.trim(),
+            username: usernameTrim,
           },
         },
       });
@@ -55,6 +57,16 @@ export default function SignupScreen() {
         return;
       }
       if (data.session) {
+        try {
+          await ensureUserProfile();
+        } catch (profileError) {
+          Alert.alert(
+            "Profile pending",
+            profileError instanceof Error
+              ? `Account created, but profile setup failed: ${profileError.message}`
+              : "Account created, but profile setup failed. It will retry on next login.",
+          );
+        }
         router.replace("/appTab/groupTab");
       } else {
         Alert.alert("Check your email", "Your account has been created. Please confirm your email, then log in.");

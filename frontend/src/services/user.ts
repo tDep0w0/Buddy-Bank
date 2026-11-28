@@ -2,7 +2,19 @@ import { supabase } from "./supabase";
 import { API_URL, getAuthHeaders } from "./api";
 import { Database } from "@/types/database";
 
-type UserUpdate = Database["public"]["Tables"]["user"]["Update"]; 
+type UserUpdate = Database["public"]["Tables"]["user"]["Update"];
+
+async function readApiError(res: any, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    const detail = body?.detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  } catch {
+    // Keep the status-based fallback.
+  }
+  return fallback;
+}
 
 export async function updateUserProfile(
   uid: string,
@@ -10,8 +22,8 @@ export async function updateUserProfile(
 ): Promise<void> {
   if (!uid) throw new Error("No active session");
 
-  // The live `public.user` table only grants SELECT to clients. Saving goes
-  // through the backend service-role client, which also creates a missing row.
+  // Live `public.user` only grants SELECT to clients. Saving goes through the
+  // backend service-role client, which also creates a missing profile row.
   const headers = await getAuthHeaders(true);
   const res = await fetch(`${API_URL}/users/me`, {
     method: "PUT",
@@ -20,16 +32,7 @@ export async function updateUserProfile(
   });
 
   if (!res.ok) {
-    let message = `Profile update failed (${res.status})`;
-    try {
-      const body = await res.json();
-      const detail = body?.detail;
-      if (typeof detail === "string") message = detail;
-      else if (Array.isArray(detail) && detail[0]?.msg) message = detail[0].msg;
-    } catch {
-      // Keep the status-based message.
-    }
-    throw new Error(message);
+    throw new Error(await readApiError(res, `Profile update failed (${res.status})`));
   }
 }
 
@@ -44,7 +47,7 @@ export type UserProfile = {
 
 /**
  * Get the current user's profile (and email from the authentication).
- * If you pass a UID, it must match the currently logged-in user (clients do not have permission to read other people's emails).
+ * A missing profile row is not an error; `exists` tells the UI to bootstrap it.
  */
 export async function getUserProfile(uid?: string): Promise<UserProfile> {
   const { data: authData, error: authErr } = await supabase.auth.getUser();
@@ -53,7 +56,6 @@ export async function getUserProfile(uid?: string): Promise<UserProfile> {
   const id = uid ?? authData.user?.id ?? null;
   if (!id) throw new Error("No active session");
 
-  // Email get from auth.users (through session)
   const email = authData.user?.email ?? "";
 
   const { data, error } = await supabase
@@ -74,29 +76,81 @@ export async function getUserProfile(uid?: string): Promise<UserProfile> {
   };
 }
 
+/**
+ * Create a profile row for accounts that were created before the trigger was
+ * applied, using the name/username stored in auth metadata at signup.
+ */
+export async function ensureUserProfile(): Promise<void> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+
+  const user = data.user;
+  if (!user) return;
+
+  const { data: existing, error: profileErr } = await supabase
+    .from("user")
+    .select("id")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (profileErr) throw profileErr;
+  if (existing) return;
+
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const rawUsername =
+    typeof meta.username === "string" ? meta.username.toLowerCase() : "";
+  const rawName = typeof meta.full_name === "string" ? meta.full_name.trim() : "";
+
+  const payload: Partial<UserUpdate> = {};
+  if (/^[a-z0-9_]{3,24}$/.test(rawUsername)) payload.username = rawUsername;
+  if (rawName.length > 0 && rawName.length <= 80) payload.realname = rawName;
+
+  await updateUserProfile(user.id, payload);
+}
+
+async function fileUriToDataUrl(fileUri: string): Promise<string> {
+  const blob = await (await fetch(fileUri)).blob();
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = reader.result;
+      if (typeof result === "string" && result.startsWith("data:")) {
+        resolve(result);
+      } else {
+        reject(new Error("Could not read the selected image."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Could not read the selected image."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Upload through the backend so it can create the public `avatars` bucket on
+ * first use instead of failing with `bucket not found` on a fresh project.
+ */
 export async function uploadAvatar(
   uid: string,
   fileUri: string,
 ): Promise<string> {
-  const res = await fetch(fileUri);
-  const blob = await res.blob();
+  if (!uid) throw new Error("No active session");
 
-  const extGuess = (fileUri.split(".").pop() || "jpg").split("?")[0];
-  const fileExt = extGuess.toLowerCase();
-  const filePath = `${uid}/${Date.now()}.${fileExt}`;
+  const dataUrl = await fileUriToDataUrl(fileUri);
+  const headers = await getAuthHeaders(true);
+  const res = await fetch(`${API_URL}/users/me/avatar`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ data_url: dataUrl }),
+  });
 
-  const { error: upErr } = await supabase.storage
-    .from("avatars")
-    .upload(filePath, blob, {
-      upsert: true,
-      contentType: blob.type || `image/${fileExt}`,
-    });
+  if (!res.ok) {
+    throw new Error(await readApiError(res, `Avatar upload failed (${res.status})`));
+  }
 
-  if (upErr) throw upErr;
-
-  // Get public URL
-  const { data } = supabase.storage.from("avatars").getPublicUrl(filePath);
-  return data.publicUrl;
+  const body = await res.json();
+  if (typeof body?.image_url !== "string") {
+    throw new Error("Avatar upload did not return an image URL.");
+  }
+  return body.image_url;
 }
 
 /**
