@@ -129,12 +129,12 @@ async def create_payment_report(
 @router.get("/{group_id}/payment-reports", response_model=list[SettlementRead])
 async def get_payment_reports(
     group_id: uuid.UUID,
-    status_filter: str | None = None,
+    status: str | None = None,
     current_user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[SettlementRead]:
     await _read_guard(db, group_id, current_user.id)
-    return await list_group_settlements(group_id, db, status=status_filter)
+    return await list_group_settlements(group_id, db, status=status)
 
 
 @router.post(

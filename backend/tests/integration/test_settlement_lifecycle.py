@@ -285,6 +285,9 @@ async def test_global_pending_reports_separate_incoming_from_outgoing(pg, sessio
                 full_client(session_factory, A) as lender):
         report = await borrower.post(f"/api/groups/{GROUP}/payment-reports", json=report_body(A, "20.00"))
         assert report.status_code == 200, report.text
+        pending = await borrower.get(f"/api/groups/{GROUP}/payment-reports?status=reported")
+        assert pending.status_code == 200, pending.text
+        assert [row["id"] for row in pending.json()] == [report.json()["id"]]
         incoming = (await lender.get("/api/finance/payment-reports/incoming")).json()
         outgoing = (await borrower.get("/api/finance/payment-reports/outgoing")).json()
         assert len(incoming) == len(outgoing) == 1
