@@ -21,6 +21,7 @@ of your project, **in order**, after the base schema (tables) already exists.
 | `003_protect_financial_history_on_account_deletion.sql` | 4 | Prepared FK protection against account-deletion cascades (requires lead approval) |
 | `004_expense_rls_grants_proposal.sql` | 4 | Revised RLS/grants proposal matching live permissive policies and grants |
 | `005_harden_rpcs.sql` | 4 | Hardened SECURITY DEFINER replacements for create/accept/update RPCs |
+| `006_settlements.sql` | 5 | Add offline settlement history and make unpaid debts derived rows without deleting legacy paid rows |
 
 Each script is idempotent where possible (`CREATE OR REPLACE`,
 `DROP FUNCTION IF EXISTS`, `DROP POLICY IF EXISTS`, `CREATE OR REPLACE TRIGGER`).
@@ -72,9 +73,13 @@ Each script is idempotent where possible (`CREATE OR REPLACE`,
    orders end with RPC EXECUTE granted only to `authenticated`/`service_role`.
    Verify spoofing rejection and that legitimate create/accept/update flows
    still work with a non-production database first.
-8. Regenerate `frontend/src/types/database.ts` from the live database after the
-   schema migrations are applied. TypeScript `number` is transport/display only;
-   never use it for money arithmetic.
+8. Review and apply `006_settlements.sql` only after `001`–`005`, confirming the
+   live debt primary key and numeric amount preflight. It adds an independent
+   debt-row ID and a partial unique key for current unpaid obligations; legacy
+   paid rows stay in `debt` and are not guessed into `settlement` history.
+9. Regenerate `frontend/src/types/database.ts` from the live database after
+   `006` is applied. TypeScript `number` is transport/display only; never use it
+   for money arithmetic.
 
 ## Rollback notes
 
