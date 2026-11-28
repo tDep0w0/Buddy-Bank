@@ -38,6 +38,7 @@ from app.services.accounting import (
 from app.services.balance import apply_expense
 from app.services.debt import DebtBalanceInvariantError, refresh_debt
 from app.services.money import to_money
+from app.services.refund import read_refunds, refuse_refunded_mutation
 
 
 async def list_expenses(db, actor, group, query, category, start, end, payer, participant, sort, limit, offset):
@@ -113,11 +114,14 @@ def _serialize_expense(
     db_items: list[DBReceiptItem],
     db_splits: list[DBExpenseSplit],
     payers=None,
+    refunds=(),
+    items_override=None,
 ) -> ExpenseRead:
     # ORM relationship iteration order is unspecified. The server-issued
     # revision must be stable until the persisted expense snapshot changes.
     db_splits = sorted(db_splits, key=lambda split: str(split.id))
-    db_items = sorted(db_items, key=lambda item: (item.created_at, str(item.id)))
+    db_items = items_override if items_override is not None else db_items
+    db_items = sorted(db_items, key=lambda item: ((item.line_detail or {}).get("position", 0), item.created_at, str(item.id)))
     result = ExpenseRead(
         id=db_expense.id,
         payer_id=db_expense.payer_id,
@@ -130,6 +134,8 @@ def _serialize_expense(
         occurred_on=db_expense.occurred_on,
         allocation_rule=db_expense.allocation_rule,
         merchant=db_expense.merchant,
+        refunded_amount=sum(row.amount for row in refunds) if refunds else None,
+        receipt_summary=db_expense.receipt_summary,
         payers=[PayerContribution(user_id=p.user_id, amount=p.amount) for p in sorted(
             payers if payers is not None else db_expense.payer_rows, key=lambda row: row.user_id
         )],
@@ -152,6 +158,7 @@ def _serialize_expense(
                 name=item.name,
                 price=_db_money(item.price, "item price"),
                 allocation_rule=item.allocation_rule,
+                line_detail={key: value for key, value in item.line_detail.items() if key != "position"} if item.line_detail else None,
                 created_at=item.created_at,
                 splits=[
                     ExpenseSplitRead(
@@ -169,11 +176,14 @@ def _serialize_expense(
             for item in db_items
         ],
     )
-    excluded = {"revision": True, **{key: True for key in ("occurred_on", "allocation_rule", "merchant") if getattr(result, key) is None}}
+    excluded = {"revision": True, **{key: True for key in ("occurred_on", "allocation_rule", "merchant", "refunded_amount", "receipt_summary") if getattr(result, key) is None}}
     if len(result.payers or []) == 1:
         excluded["payers"] = True
     if result.items:
-        excluded["items"] = {index: {"allocation_rule"} for index, item in enumerate(result.items) if item.allocation_rule is None}
+        excluded["items"] = {index: {key for key in ("allocation_rule", "line_detail") if getattr(item, key) is None} for index, item in enumerate(result.items)}
+    for rule in [result.allocation_rule, *(item.allocation_rule for item in result.items)]:
+        if rule is not None:
+            rule.weights = dict(sorted(rule.weights.items()))
     result.revision = hashlib.sha256(result.model_dump_json(exclude=excluded).encode("utf-8")).hexdigest()
     return result
 
@@ -221,13 +231,14 @@ async def _persist_details(
             DBReceiptItem(
                 expense_id=db_expense.id,
                 name=item.name,
-                price=to_money(item.price, field="item price"),
+                price=to_money(item.price, field="item price", allow_zero=expense_data.receipt_summary is not None),
             )
             for item in expense_data.items
         ]
         db.add_all(db_items)
-        for item, stored in zip(expense_data.items, db_items):
+        for position, (item, stored) in enumerate(zip(expense_data.items, db_items)):
             stored.allocation_rule = item.allocation_rule.model_dump(mode="json") if item.allocation_rule else None
+            stored.line_detail = {**item.line_detail.model_dump(mode="json"), "position": position} if item.line_detail else None
         await db.flush()
 
     splits: list[DBExpenseSplit] = [
@@ -264,6 +275,7 @@ async def _replace_payers(db, expense_id, payers: tuple[Allocation, ...]):
 def _set_advanced(db_expense: DBExpense, data: ExpenseCreate):
     db_expense.allocation_rule = data.allocation_rule.model_dump(mode="json") if data.allocation_rule else None
     db_expense.merchant = data.merchant.strip() if data.merchant and data.merchant.strip() else None
+    db_expense.receipt_summary = data.receipt_summary.model_dump(mode="json") if data.receipt_summary else None
 
 
 async def add_expense(
@@ -300,12 +312,13 @@ async def get_expense(expense_id: uuid.UUID, db: AsyncSession) -> ExpenseRead | 
     if db_expense is None:
         return None
     return _serialize_expense(
-        db_expense, db_expense.receipt_item, db_expense.expense_split
+        db_expense, db_expense.receipt_item, db_expense.expense_split,
+        refunds=await read_refunds(db, expense_id),
     )
 
 
 def _advanced(expense: DBExpense) -> bool:
-    return bool(len(expense.payer_rows) > 1 or expense.allocation_rule or expense.merchant or
+    return bool(len(expense.payer_rows) > 1 or expense.allocation_rule or expense.merchant or expense.receipt_summary or
                 any(item.allocation_rule for item in expense.receipt_item))
 
 
@@ -313,6 +326,7 @@ async def delete_expense(expense_id: uuid.UUID, db: AsyncSession, *, has_revisio
     db_expense = await _load_expense(expense_id, db)
     if db_expense is None:
         return False
+    await refuse_refunded_mutation(db, expense_id)
     if _advanced(db_expense) and not has_revision:
         raise DebtBalanceInvariantError("Reload the expense and supply its revision to delete advanced allocations.")
 
@@ -345,10 +359,11 @@ async def update_expense(
     db_expense = await _load_expense(expense_id, db)
     if db_expense is None:
         return None
+    await refuse_refunded_mutation(db, expense_id)
     if expense_data.group_id != db_expense.group_id:
         raise ExpenseValidationError("cross-group expense reassignment is not allowed")
     if not has_revision and (_advanced(db_expense) or
-                             expense_data.payers is not None or expense_data.allocation_rule or expense_data.merchant or
+                             expense_data.payers is not None or expense_data.allocation_rule or expense_data.merchant or expense_data.receipt_summary or
                              any(item.allocation_rule for item in expense_data.items or [])):
         raise DebtBalanceInvariantError("Reload the expense and supply its revision to edit advanced allocations.")
     if db_expense.receipt_item and not expense_data.items:

@@ -77,3 +77,19 @@ export function updateExpense(expenseId: string, expense: ExpenseCreateDto, revi
 export function deleteExpense(expenseId: string, actorId?: string, revision?: string | null): Promise<void> {
   return request<void>(`/expenses/${encodeURIComponent(expenseId)}`, { method: "DELETE", headers: revision ? { "If-Match": `"${revision}"` } : undefined }, actorId);
 }
+
+export type RefundCreate = { occurred_on: string; note?: string; recipients: { user_id: string; amount: string }[] };
+export type Refund = RefundCreate & { id: string; expense_id: string; actor_id: string; amount: string; created_at: string; reductions: RefundCreate['recipients'] };
+export function getRefunds(id: string, actorId: string) {
+  return request<Refund[]>(`/expenses/${encodeURIComponent(id)}/refunds`, {}, actorId);
+}
+export async function postRefund(id: string, actorId: string, data: RefundCreate, revision: string, key: string) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    return await request<Refund>(`/expenses/${encodeURIComponent(id)}/refunds`, {
+      method: "POST", body: JSON.stringify(data), signal: controller.signal,
+      headers: { "If-Match": `"${revision}"`, "Idempotency-Key": key },
+    }, actorId);
+  } finally { clearTimeout(timeout); }
+}

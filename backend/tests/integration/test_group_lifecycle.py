@@ -270,13 +270,14 @@ async def test_upgrade_preserves_predate_replay_revision_and_history(pg, session
     ordered["created_at"] = ordered["created_at"].replace("+00:00", "Z")
     snapshot["revision"] = hashlib.sha256(json.dumps(ordered, separators=(",", ":")).encode()).hexdigest()
     body = _payload()
-    wire = ExpenseCreate.model_validate(body).model_dump(mode="json", exclude={"occurred_on", "allocation_rule", "payers", "merchant"})
+    wire = ExpenseCreate.model_validate(body).model_dump(mode="json", exclude={"occurred_on", "allocation_rule", "payers", "merchant", "receipt_summary"})
     digest = hashlib.sha256(json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()).digest()
     key = uuid4()
     await pg.execute("insert into public.expense_create_request(actor_id,request_id,payload_hash,response) values($1,$2,$3,$4::jsonb)", A, key, digest, json.dumps(snapshot))
     await apply_sql_file(pg, "010_expense_occurrence_date.sql")
     await apply_sql_file(pg, "011_group_lifecycle.sql")
     await apply_sql_file(pg, "012_expense_payers_and_rules.sql")
+    await apply_sql_file(pg, "013_expense_refunds.sql")
     async with client(session_factory, A) as a:
         headers = {"Idempotency-Key": str(key)}
         for args in (body, {**body, "occurred_on": None}):

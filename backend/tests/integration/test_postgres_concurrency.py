@@ -84,6 +84,7 @@ async def _setup_post_migration(conn: asyncpg.Connection, *, through_009: bool =
     await apply_sql_file(conn, "010_expense_occurrence_date.sql")
     await apply_sql_file(conn, "011_group_lifecycle.sql")
     await apply_sql_file(conn, "012_expense_payers_and_rules.sql")
+    await apply_sql_file(conn, "013_expense_refunds.sql")
 
 
 def _payload(

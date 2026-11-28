@@ -18,11 +18,13 @@ from app.api.expense_guards import (
 from app.db.deps import get_db
 from app.db.models import ExpenseCategory
 from app.schemas.expense import ExpenseCreate, ExpenseRead
+from app.schemas.refund import RefundCreate, RefundRead
 from app.services.accounting import ExpenseValidationError
 from app.services.debt import DebtBalanceInvariantError
 from app.services.money import MonetaryValueError
 from app.services.expense_requests import ExpenseRequestConflict, load_replay, payload_hash, save_replay
 from app.services.receipt_storage import validate_receipt_object, validate_receipt_path
+from app.services.refund import fingerprint, read_refunds, record_refund, replay_refund
 from app.services.expense import (
     add_expense,
     delete_expense,
@@ -130,6 +132,46 @@ async def read_expense(
     if expense is None:
         raise _not_found()
     return expense
+
+
+@router.get("/{expense_id}/refunds", response_model=list[RefundRead])
+async def list_refunds(
+    expense_id: uuid.UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_read_context(db, current_user.id, expense_id)
+    return await read_refunds(db, expense_id)
+
+
+@router.post("/{expense_id}/refunds", response_model=RefundRead)
+async def create_refund(
+    expense_id: uuid.UUID,
+    data: RefundCreate,
+    idempotency_key: uuid.UUID = Header(...),
+    if_match: str = Header(...),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    context, _ = await require_write_context(db, current_user.id, expense_id)
+    require_expense_owner(context, current_user.id)
+    digest = fingerprint(expense_id, data)
+    try:
+        replay = await replay_refund(db, current_user.id, idempotency_key, digest)
+        if replay is not None:
+            return replay
+        original = await get_expense(expense_id, db)
+        if original is None:
+            raise _not_found()
+        if if_match != f'"{original.revision}"':
+            raise HTTPException(status_code=412, detail="This expense changed. Reload before recording a refund.")
+        return await record_refund(db, expense_id, current_user.id, idempotency_key, digest, data)
+    except ExpenseValidationError as exc:
+        raise _invalid_request(exc) from exc
+    except DebtBalanceInvariantError as exc:
+        raise _debt_conflict(exc) from exc
+    except MonetaryValueError as exc:
+        raise _monetary_error(exc) from exc
 
 
 @router.put("/{expense_id}", response_model=ExpenseRead)
