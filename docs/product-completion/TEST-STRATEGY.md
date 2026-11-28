@@ -1,0 +1,31 @@
+# Test strategy
+
+Use unit tests for exact arithmetic, validators, DTOs, drafts and navigation decisions. Integration tests exercise FastAPI + PostgreSQL transactions, authorization and two-request races; test absence of unauthorized writes as well as response status. Keep RLS/RPC/Storage SQL rehearsals separate from actual Supabase integration. Run unit and database suites before checkpoints; no silent skips when integration is expected.
+
+```bash
+docker run --rm -d --name buddy-bank-product-test \
+  -e POSTGRES_USER=buddy_bank_ci -e POSTGRES_PASSWORD=test_password \
+  -e POSTGRES_DB=buddy_bank_test_product \
+  -p 127.0.0.1:55437:5432 postgres:16-alpine
+cd backend
+BUDDY_BANK_TEST_DATABASE_URL=postgresql+asyncpg://buddy_bank_ci:test_password@127.0.0.1:55437/buddy_bank_test_product \
+  venv/bin/python -m pytest -q -ra
+```
+
+Fixtures reset the named database schemas. Never point them at a shared system. The sample password is for that throwaway container only. Stop it with `docker stop buddy-bank-product-test`; no volume is reused.
+
+```bash
+# Separate shell at repository root, Node 22.23.5 / npm 10.9.9
+cd frontend
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npx expo install --check
+npx --yes expo-doctor
+npx expo export --platform ios --output-dir "$(mktemp -d)/buddy-bank-ios-export"
+```
+
+On an **approved isolated Supabase** project, follow the migration plan and local demo guide to configure auth callback allowlists and storage. Start backend with `uvicorn app.main:app --reload --host 0.0.0.0 --port 8000` in its venv (use loopback for simulator only). From root, after `npm ci`, apply `./scripts/patch-expo-xcode27.sh` when using Xcode 27. From `frontend`, run `EXPO_OFFLINE=1 npx expo start --ios --port 8081` if compatible Expo Go is already installed. For physical iPhone use `npx expo start --host lan --port 8081` and `EXPO_PUBLIC_API_URL=http://<Mac-LAN-IP>:8000/api`, same network, plus a matching SDK 54 Expo Go or a separately provisioned compatible development build. The App Store build may not match SDK 54; do not claim support without checking.
+
+Record static checks, unit, DB integration, bundle, simulator UI, real iPhone and multi-user E2E as separate evidence. E2E uses 2–3 disposable accounts and exercises the full invitation, expense/receipt/refund, settlement, group lifecycle and account-switch scenarios in T03. Include after-each-event balances/debts, stale retries, user isolation and cross-device refresh behavior. No live financial test writes.

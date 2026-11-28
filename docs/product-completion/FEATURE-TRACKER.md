@@ -1,0 +1,148 @@
+# Feature tracker
+
+Status applies to the full acceptance criteria, not just a subtask. Reciprocal dependencies indicate coordinated integration (e.g. callback and session boundaries); local tests may land independently. `—` means no prerequisite feature or no test evidence yet.
+
+Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCKED, DEFERRED WITH APPROVAL.
+
+## Phase 7
+
+| ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| A01 | Expense edit | A05 A08 A10 A11 | NOT STARTED | Owner/manual/itemized/settled/concurrent PUT and hydrated cancel; old contribution reversed exactly | — |
+| A02 | Group edit | T01 | NOT STARTED | Authorized settings/add-only and history regression; no member removal | — |
+| A03 | Friend balances | F02 | NOT STARTED | Across shared groups actual gross directed debt, no fabricated net settlement | — |
+| A04 | Remove receipt sample fallback | A08 | NOT STARTED | Retry, choose another image, manual and manual-item paths; no sample save | — |
+| A05 | Owner actions | T01 | NOT STARTED | Owner-only UI and API; unknown creator immutable | — |
+| A06 | Group search | — | NOT STARTED | Case-insensitive partial/empty/no-match, null relations and stale requests | — |
+| A07 | Occurrence date | T01 D02 | NOT STARTED | Date round trip without timezone shift; legacy dates NULL; sort/filter | — |
+| A08 | Receipt draft isolation | I10 | NOT STARTED | Route/account/group/mode/expense separation; cancel/commit cleanup and stale scan events | — |
+| A09 | Auth redirects and Google OAuth | I10 | NOT STARTED | Runtime-specific callback, PKCE, cancellation, reset and actual provider verification | — |
+| A10 | Form preservation | A08 | NOT STARTED | Refocus keeps entered money, draft and selections, with explicit membership handling | — |
+| A11 | Expense idempotency | T01 | NOT STARTED | Same-key replay, payload conflict, parallel retry/rollback and stale update check | — |
+| A12 | Username uniqueness | T01 | NOT STARTED | Database uniqueness, concurrent bootstrap, explicit conflict and length checks | — |
+
+## Phase 8
+
+| ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| B01 | Ownership and permissions | T01 | NOT STARTED | One new owner, scoped matrix tests, legacy owners never guessed | — |
+| B02 | Member screen | B01 F02 | NOT STARTED | Role/status/balance and usable state handling | — |
+| B03 | Add members | B01 B10 | NOT STARTED | Authorized, eligible, no duplicate member or invite | — |
+| B04 | Leave | B01 F01 F07 | NOT STARTED | No owner/obligated/pending departure, preserve history | — |
+| B05 | Remove member | B01 B04 | NOT STARTED | Unauthorized, stale, owner and nonzero removals rejected | — |
+| B06 | Archive/restore | B01 B04 | NOT STARTED | Read history, enforce mutation policy and guard debts | — |
+| B07 | Transfer ownership | B01 | NOT STARTED | Atomic transfer to eligible active member under locks | — |
+| B09 | Active/archived views | B06 | NOT STARTED | Filter without hiding historical financial reporting | — |
+| B10 | Invitations | B01 | NOT STARTED | Lifecycle/duplicate/concurrent acceptance and cancel tests | — |
+
+## Phase 9
+
+| ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| C01 | Percentage split | A01 | NOT STARTED | $120 50/30/20, exact 100%, exact remainder | — |
+| C02 | Shares split | A01 | NOT STARTED | $120 2:1:1, positive weights and exact remainder | — |
+| C03 | Multiple payers | A01 B01 T01 | NOT STARTED | $120 example and migrated single contribution, edit/delete zero sum | — |
+| C04 | Expense search | A07 T10 D01 | NOT STARTED | Description/merchant, stale guard and paged query | — |
+| C05 | Expense filters | A07 C03 T10 | NOT STARTED | Combined date/category/payer/participant and clear all | — |
+| C06 | Expense sorting | A07 T10 | NOT STARTED | Stable asc/desc for dates and amounts, tie test | — |
+| C07 | Expense drafts | A08 A10 I10 | NOT STARTED | Restore/discard scoped form, no cross-session data | — |
+| C08 | Non-AI attachment | A08 T08 | NOT STARTED | Preview/replace/remove under private authorization | — |
+| C11 | Refunds | C03 F01 T12 | NOT STARTED | Full/partial/refund after payment, overshoot/concurrent cap and history | — |
+| D01 | Merchant recognition | D03 | NOT STARTED | Optional structured merchant and editable suggestion | — |
+| D02 | Receipt date recognition | D03 | NOT STARTED | Optional ISO date and editable suggestion, no invented data | — |
+| D03 | Structured extraction | T08 | NOT STARTED | Strict schema for metadata/items/adjustments; reject unmappable model responses | — |
+| D04 | Receipt adjustments | D03 C02 | NOT STARTED | Tax/tip/fee/discount cent allocation, nonnegative payables | — |
+| D05 | Reconciliation | D04 | NOT STARTED | $45 + $3.15 + $9 = $57.15 and exact allocations | — |
+| D06 | Mismatch warnings | D05 | NOT STARTED | Missing/inconsistent totals require correction, no fake balancing item | — |
+| D07 | Select all per item | A08 | NOT STARTED | Toggle valid participants and reject unallocated lines | — |
+| D08 | Batch assignment | D07 | NOT STARTED | Assign selected lines without changing unrelated lines | — |
+| D09 | Image preparation | T08 | NOT STARTED | Size/type/preview/crop/rotation as platform supports | — |
+| D10 | Manual itemized | A04 A08 | NOT STARTED | Create/edit/delete/allocate without AI or image | — |
+| D11 | Retry and cancel | A08 T05 | NOT STARTED | Cancellation/timeout/retry, prior draft survives, ignore stale results | — |
+| D12 | Advanced item splitting | C02 D05 | NOT STARTED | 3 drinks $18 → $12/$6, exact per-item allocations | — |
+
+## Phase 10
+
+| ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| E01 | Outgoing requests | T06 | NOT STARTED | Separate outgoing/incoming and correct states | — |
+| E02 | Cancel request | E01 T06 | NOT STARTED | Sender only; concurrent accept/cancel atomic | — |
+| E03 | Remove friendship | T06 | NOT STARTED | Scoped removal preserves shared financial history | — |
+| E04 | Friend detail | E05 E06 F08 | NOT STARTED | Authorized summary, avatar, debts, shared groups, activity | — |
+| E05 | Shared groups | B04 B09 | NOT STARTED | Scope to shared membership, include eligible archive/history | — |
+| E06 | Group-specific balances | A03 F02 | NOT STARTED | Gross debts by group, no implied cross-group settlement | — |
+| E07 | Direct expenses | B01 E03 T12 | NOT STARTED | One canonical pair, reuse expense authorization and accounting | — |
+| E09 | Request badge | E01 H03 | NOT STARTED | Accurate pending total after mutations/refresh | — |
+| F01 | Partial settlement | T01 A11 | NOT STARTED | $100 − $40 = $60, no overpay, stale or invalid actor | — |
+| F02 | Group debt graph | B01 | NOT STARTED | Authorized scoped relationships and personal view | — |
+| F03 | Global summary | F02 E07 | NOT STARTED | Gross owed/receivable + net, no double-counts across all pages | — |
+| F04 | Payment method and notes | F01 | NOT STARTED | Optional validated metadata, no actual transfers | — |
+| F05 | Payment date | F01 | NOT STARTED | Calendar date distinct from created time, legacy NULL | — |
+| F06 | Settlement reversal | F01 F07 T12 | NOT STARTED | Linked corrections, cannot reverse twice or beyond original | — |
+| F07 | Recipient confirmation | F01 | NOT STARTED | Reported/confirmed/disputed with single application, legacy unknown | — |
+| F08 | Financial timeline | A01 C11 F06 | NOT STARTED | Authorized append-only activity with delete/update/refund/settlement snapshots | — |
+
+## Phase 11
+
+| ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| G01 | Home | F03 F08 H03 | NOT STARTED | Real authorized totals/groups/activity, no placeholders | — |
+| G02 | Global Add Expense | G01 E07 | NOT STARTED | Eligible context selection and valid navigation | — |
+| G03 | Recent activity | F08 | NOT STARTED | Authorized details links, deleted/archived handling | — |
+| G04 | Group balance cards | F02 | NOT STARTED | Exact owed/receivable/settled with text labels | — |
+| G05 | Group activity ordering | F08 B09 | NOT STARTED | Recent activity, stable ties and new/archived behavior | — |
+| G06 | Spending summaries | A07 C03 C11 F01 | NOT STARTED | Allocated/paid/group/refund totals separate from transfers | — |
+| H01 | Skeletons | H12 | NOT STARTED | Suitable list/dashboard loading states | — |
+| H02 | Background refresh | H03 | NOT STARTED | Existing content remains visible | — |
+| H03 | Sync/invalidation | I10 | NOT STARTED | All related views refresh across mutations and accounts | — |
+| H04 | Error and retry | T04 | NOT STARTED | Distinct actionable failures, no sensitive details | — |
+| H05 | Empty states | H12 | NOT STARTED | Clear empty results and contextual actions | — |
+| H06 | Toasts | H12 | NOT STARTED | Non-blocking success feedback | — |
+| H07 | Confirmations | H12 | NOT STARTED | Destructive/financial consequence messaging | — |
+| H08 | Unsaved changes | A10 I04 | NOT STARTED | Guard expense/receipt/group/profile navigation | — |
+| H09 | Keyboard handling | H12 | NOT STARTED | Numeric/text/search and actions accessible | — |
+| H10 | Safe areas/layout | H12 | NOT STARTED | Small/large/notched screens and text scaling | — |
+| H11 | Haptics | H12 | NOT STARTED | Optional and unobtrusive on meaningful actions | — |
+| H12 | Design consistency | — | NOT STARTED | Shared Buddy-Bank tokens and components | — |
+| H13 | Motion | H12 | NOT STARTED | Feedback/transitions with reduced motion | — |
+| H14 | Theme | H12 I07 | NOT STARTED | System/manual settings, light/dark contrast | — |
+| H15 | English UI | H12 | NOT STARTED | Consistent reusable labels/messages | — |
+| H16 | Image performance | C08 T07 | NOT STARTED | Receipt privacy, safe thumbnail/cache lifecycle | — |
+| H17 | Accessibility | H10 H14 | NOT STARTED | VoiceOver labels, state/focus/contrast and hit sizes | — |
+| H18 | Offline awareness | T05 H03 | NOT STARTED | Unsaved data survives errors, no unsafe replay or fake success | — |
+
+## Phase 12
+
+| ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| I01 | Resend verification | A09 I10 | NOT STARTED | Cooldown and clear provider response | — |
+| I02 | Verification status | I10 | NOT STARTED | Actual auth email confirmation data | — |
+| I03 | Username availability | A12 | NOT STARTED | Debounced formatting and advisory check; DB authoritative | — |
+| I04 | Cancel profile edit | H08 | NOT STARTED | Restore persisted fields; warn when dirty | — |
+| I05 | Change email | A09 I10 | NOT STARTED | Pending until confirmed and handle session change | — |
+| I06 | Safe account deletion | T01 | BLOCKED | Approved retention/FK lifecycle design, retry and history tests before enablement | Owner retention/deletion approval required |
+| I07 | Settings | I10 | NOT STARTED | Working settings and account actions only | — |
+| I08 | Default currency | I07 | NOT STARTED | No relabeling or cross-currency aggregation | — |
+| I09 | Data export | I10 F08 | NOT STARTED | Authorized JSON/CSV, redact unnecessary third-party data | — |
+| I10 | Central session guard | A09 | NOT STARTED | Loading/deep links/expiry/logout/switch/cache isolation and server auth | — |
+
+## Phase 13
+
+| ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| T01 | Database readiness | — | IN PROGRESS | Read-only evidence, fresh+upgrade rehearsals, grants/storage/types and recovery | Hosted catalog in audit; baseline SQL fixtures only |
+| T02 | Historical reconciliation | T01 | IN PROGRESS | Exact before/after disposable check; preserve historical records, approval runbook | $236 discrepancy and $70 legacy entry independently confirmed |
+| T03 | Multi-user E2E | A09 B10 C11 F07 | BLOCKED | 2–3 approved disposable accounts with full lifecycle and actual device evidence | Approved disposable Supabase environment/accounts not provisioned |
+| T04 | API and auth consistency | I10 | NOT STARTED | Standard contracts/errors/headers/session recovery | — |
+| T05 | Timeouts | A11 T04 | NOT STARTED | Cancel/deadline/recover safely without unsafe write replay | — |
+| T06 | Friend request concurrency | T01 | NOT STARTED | Atomic reciprocal/duplicate/cancel/accept/decline operations | — |
+| T07 | Storage lifecycle | C08 T08 | NOT STARTED | Retention and referenced-object safety; no live bulk cleanup | — |
+| T08 | File validation | T01 | NOT STARTED | Type/bytes/size checks for avatar/group/receipt paths | — |
+| T09 | Async backend performance | T04 | NOT STARTED | Avoid blocking I/O in async routes; preserve failure isolation | — |
+| T10 | Pagination | T04 | NOT STARTED | Stable pagination across five collections; total projections independent | — |
+| T11 | Frontend regression | A01 A08 F01 | NOT STARTED | Form, split, receipt, auth, errors, permissions and retries | — |
+| T12 | Concurrent finance | A11 B04 C11 F06 | NOT STARTED | Parallel mutations preserve accounting, locks and state | — |
+| T13 | Dependency security | — | NOT STARTED | Advisory review and compatible fixes without forced SDK upgrade | — |
+| T14 | Documentation | T01 T03 | NOT STARTED | Accurate architecture/setup/migration/tests/LAN/callback instructions | — |
+| T15 | Resettable demo | T01 | NOT STARTED | Disposable-only seeded users/receipts/finance, gated reset | — |
+| T16 | Multi-device sync | T03 H03 | NOT STARTED | Verified supported refresh across lifecycle/financial changes | — |
