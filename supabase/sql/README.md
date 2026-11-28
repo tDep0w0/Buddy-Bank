@@ -1,143 +1,124 @@
 # Supabase SQL scripts
 
-Run these in the [Supabase SQL Editor](https://supabase.com/dashboard/project/_/sql/new)
-of your project, **in order**, after the base schema (tables) already exists.
+These files are **prepared and rehearsed locally only**. As of the read-only
+check on 2026-11-28, none of migrations `001`–`007`, the reconciliation script,
+the hardened RPC replacements or the private-storage changes has been applied to
+the live Supabase project. Do not run them from this repository against live
+data without explicit human approval, a backup and a maintenance window.
 
-> Status: every script below is **prepared/reviewed locally only**. None of the
-> `001`–`006` migrations, hardened RPC replacements, storage policy changes or the
-> separate reconciliation script has been applied to the live Supabase project.
-> `007_settlements.sql` is supplied by Codex and is not committed in this repo yet.
-> See `plan/LIVE-SUPABASE-AUDIT.md` for the read-only live-state evidence behind
-> this ordering.
-> `001`–`007` migrations or the hardened RPC replacements has been applied to the
-> live Supabase project. See `plan/LIVE-SUPABASE-AUDIT.md` for the read-only
-> live-state evidence behind this ordering.
+Live read-only state (no writes were performed):
+
+- No `supabase_migrations.schema_migrations` table/markers.
+- `expense.created_by` is absent; all six money columns are `double precision`.
+- 25 policies exist, including 15 permissive `public`/`Enable ...` policies.
+- `create_group`, `accept_friend_request` and `update_group` are not
+  `SECURITY DEFINER` and have no hardened `search_path`.
+- Storage bucket `receipts` is public.
+- `public.settlement` does not exist.
+- One group has a ledger drift of `236.00` (`user_group.expense` total `360.00`
+  vs `expense.amount` total `596.00`); the historical paid debt row is `70.00`.
 
 ## Script index
 
-| Script | Phase | Purpose |
-|---|---|---|
-| `create_user_profile_trigger.sql` | 1 | Auto-create a `public.user` row when a new auth user signs up |
-| `accept_friend_request.sql` | 2 | Original RPC; superseded by `005` on deployment |
-| `create_group.sql` | 3 | Original RPC; superseded by `005` on deployment |
-| `001_add_expense_created_by.sql` | 4 | Prepared migration: nullable `expense.created_by` FK with index |
-| `002_expense_money_numeric.sql` | 4 | Prepared migration: monetary columns to `NUMERIC(12,2)` with transactional preflight |
-| `002_expense_money_numeric_reconciliation.sql` | 4 | Prepared read-only report function for reviewing historical ledger data |
-| `003_protect_financial_history_on_account_deletion.sql` | 4 | Prepared FK protection against account-deletion cascades (requires lead approval) |
-| `004_expense_rls_grants_proposal.sql` | 4 | Revised RLS/grants proposal matching live permissive policies and grants |
-| `005_harden_rpcs.sql` | 4 | Hardened SECURITY DEFINER replacements for create/accept/update RPCs |
-| `006_private_receipt_storage.sql` | 4 | Prepared private receipts bucket, constrained object paths and scoped INSERT-only policy |
-| `reconcile_user_group_expense.sql` | pre-`002` | Separate, transactional, idempotent remediation that rebuilds derived `user_group.expense` from canonical top-level allocations only |
-| `007_settlements.sql` | 5 | Settlement migration supplied by Codex; dependency for the Phase 5 settlement decision, not yet present in this repo |
-| `006_private_receipt_storage.sql` | 4 | Private receipt storage migration owned by the parallel Phase 4 integration worktree; merge before the integrated rehearsal |
-| `007_settlements.sql` | 5 | Add offline settlement history and make unpaid debts derived rows without deleting legacy paid rows |
-| `008_account_deletion.sql` | — | Not prepared: account-retention and pseudonymous financial identity policy needs owner approval first |
+| Script | Purpose |
+|---|---|
+| `create_user_profile_trigger.sql` | Base trigger: create `public.user` from a new auth user |
+| `accept_friend_request.sql` | Original RPC; superseded by `005` on deployment |
+| `create_group.sql` | Original RPC; superseded by `005` on deployment |
+| `001_add_expense_created_by.sql` | Nullable `expense.created_by` FK and index |
+| `reconcile_user_group_expense.sql` | Pre-`002` transactional, idempotent rebuild of derived `user_group.expense` from canonical top-level splits |
+| `002_expense_money_numeric_reconciliation.sql` | Read-only preflight report function for `002` |
+| `002_expense_money_numeric.sql` | Transactional conversion of six money columns to `NUMERIC(12,2)` |
+| `003_protect_financial_history_on_account_deletion.sql` | Change five financial FKs to `ON DELETE RESTRICT` (approval required) |
+| `004_expense_rls_grants_proposal.sql` | Replace permissive policies/grants with scoped RLS |
+| `005_harden_rpcs.sql` | Hardened `SECURITY DEFINER` create/accept/update RPCs |
+| `006_private_receipt_storage.sql` | Private receipts bucket and scoped object paths/policies |
+| `007_settlements.sql` | Settlement history, independent debt-row ID and partial unique key for current unpaid obligations |
+| `008_account_deletion.sql` | Not prepared: account retention/pseudonymous identity needs owner approval first |
 
-Each script is idempotent where possible (`CREATE OR REPLACE`,
-`DROP FUNCTION IF EXISTS`, `DROP POLICY IF EXISTS`, `CREATE OR REPLACE TRIGGER`).
+Scripts are idempotent where practical (`CREATE OR REPLACE`,
+`DROP POLICY IF EXISTS`, guarded DO blocks). Never put secrets in these files.
 
-> This directory is committed to git. Never put secrets (keys, passwords) in these files.
+## One authoritative apply order
 
-## Live-state discrepancies addressed
+Apply **in exactly this order** in one approved maintenance window. Stop old
+float-writing app instances before step 5 and deploy the Decimal backend with it.
 
-- Live has no `supabase_migrations.schema_migrations` and none of the `001`–`004`
-  markers; `expense.created_by` is absent and all six money columns are still
-  `double precision`.
-- Live RLS is enabled on nine tables but policies are permissive for role
-  `public`; `004` now drops the exact live policy names before installing scoped
-  SELECT policies and revokes `PUBLIC`/anon/authenticated write grants.
-- Live `create_group`, `accept_friend_request` and `update_group` are **not**
-  `SECURITY DEFINER` and accept client-supplied user IDs. `005` derives identity
-  from `auth.uid()`, rejects spoofed IDs, uses `search_path = ''`, validates
-  targets and restricts EXECUTE to `authenticated`/`service_role`.
-- Live `update_group` deletes all `user_group` rows for a group and re-inserts a
-  client-supplied list. `005` makes membership append-only until an ownership
-  model is approved; direct group `DELETE` stays blocked by `004`.
-- Live storage bucket `receipts` is public and storage policies are permissive;
-  `006` is a prepared remediation, but applying it remains a manual Dashboard
-  decision. It removes the audited permissive policies and fails closed on
-  unrecognised policies.
+1. **Backup and snapshot.** Take a verified backup/PITR checkpoint. Capture live
+   `\dp public.*`, `pg_policies`, function `proacl`/`prosecdef`/`proconfig`, FK
+   definitions, bucket settings and the reconciliation report output.
+2. **`001_add_expense_created_by.sql`.** Keep existing rows `NULL`; never
+   backfill `created_by` from `payer_id`.
+3. **`reconcile_user_group_expense.sql`.** Run only after human approval of the
+   report. It writes only `user_group.expense`, preserves expenses, splits,
+   balances and debt rows, and does **not** adjust balances or invent settlement
+   events for the historical paid `70.00` row. Re-run should report zero changed
+   rows. Any failed precondition/post-check rolls back the whole transaction.
+4. **`002_expense_money_numeric_reconciliation.sql`.** Install the report
+   function, run `select * from public.expense_money_002_reconciliation_report()`
+   and review every row. The seven top-level `amount = 0` splits are reported as
+   `accepted_zero_top_level_split` and are preserved only when no item
+   allocation conflicts and all other invariants reconcile. The report is
+   read-only and never repairs data.
+5. **`002_expense_money_numeric.sql`.** It re-runs all aggregate preflights and
+   converts the six columns inside one transaction. A failed preflight means
+   stop, correct/quarantine the data by human decision, or restore the backup.
+   Never bypass it. Deploy the Decimal backend in the same window.
+6. **`003_protect_financial_history_on_account_deletion.sql`.** This requires
+   **separate technical-lead approval** because it changes FK actions from
+   `CASCADE` to `RESTRICT`. It is a protective stop-gap for financial history;
+   it is **not** an account-deletion endpoint. The account-deletion/pseudonymous
+   identity feature remains deferred and is not enabled by this migration.
+7. **`004_expense_rls_grants_proposal.sql` + `005_harden_rpcs.sql`.** Apply both
+   **atomically in one window**. Both `004`→`005` and `005`→`004` were rehearsed,
+   but deploying only one leaves an intermediate insecure state. `004` assumes a
+   privileged service-role backend key; capture the exact grant/policy snapshot
+   because there is no safe generic rollback.
+8. **`006_private_receipt_storage.sql`.** Apply only after the backend uses
+   private paths and signed URLs. It fails closed on unrecognised storage
+   policies. Upload/AI/attach requires object ownership **and** group
+   membership; viewing an already attached receipt requires group membership
+   plus a verified expense reference to the exact object path. A non-owner
+   member can therefore view an attached receipt.
+9. **`007_settlements.sql`.** Apply after `001`–`006` and after the Phase 5
+   settlement decision. It preserves every `debt` row, adds an independent UUID,
+   a partial unique key for current unpaid obligations, and the `settlement`
+   table. Legacy paid rows stay in `debt` and are **not** backfilled into
+   `settlement`. The historical paid `70.00` row is preserved as-is.
+10. **Regenerate `frontend/src/types/database.ts`** from the migrated live
+    database. TypeScript `number` is transport/display only; never use it for
+    money arithmetic.
 
-## Apply order (prepared, not applied)
+## Disposable-database rehearsal evidence
 
-1. Verify the live schema against each file's assumptions. Capture current
-   `\dp public.*`, `pg_policies`, function `proacl`/`prosecdef`/`proconfig` and a
-   backup/PITR checkpoint.
-2. Apply `001_add_expense_created_by.sql` before deploying backend code that
-   writes `created_by`. Keep existing rows `NULL` — never backfill from
-   `payer_id`.
-3. Run `reconcile_user_group_expense.sql` after the backup/PITR checkpoint and
-   **before** `002`. It is the approved remediation for the live group-spend
-   drift: it writes only `user_group.expense`, preserves expenses, allocations,
-   balances and debt rows, and never applies the historical paid `70.00` debt or
-   invents settlement events. Rehearsal on the reported `236.00` drift fixture
-   produced `affected_rows=4`, `before_total=360.00`, `after_total=596.00`; a
-   second run produced `affected_rows=0`. Any failed precondition/post-check
-   rolls back the whole transaction. Do not run it on live data without human
-   approval.
-4. Install `002_expense_money_numeric_reconciliation.sql`, run the report and
-   review every returned row. The 7 live top-level `amount = 0` splits are
-   reported as `accepted_zero_top_level_split`; they are preserved only when no
-   item allocation exists for the same user/expense and every other invariant
-   reconciles. Confirm the historical paid-debt policy for the live paid row.
-   The report is read-only and never repairs data.
-5. Apply `002_expense_money_numeric.sql` in a maintenance window. It re-runs all
-   aggregate preflights (including negative member spend, unpaid self-debt,
-   strict borrower/lender direction, zero-balance endpoints, zero top-level no-op
-   allocations with item allocation conflict, and historical paid debt) and
-   converts inside one transaction. Deploy the Decimal-based backend in the same
-   window.
-6. Apply `003_protect_financial_history_on_account_deletion.sql` only after the
-   account-deletion policy is approved. It is a protective FK stop-gap, not a
-   deletion endpoint.
-7. Apply `004_expense_rls_grants_proposal.sql` and
-   `005_harden_rpcs.sql` **atomically in one maintenance window**. They may be
-   executed in either order in rehearsal (`004`→`005` and `005`→`004` were both
-   verified), but deploying only one of them leaves an intermediate insecure
-   state. `004` assumes the backend uses a privileged (service-role) key.
-   Capture the exact pre-change grant/policy snapshot; there is no safe generic
-   rollback.
-8. Apply `006_private_receipt_storage.sql` only after the backend is deployed to
-   use the private-path/signed-URL flow. It requires `004` for the group-membership
-   helper and assumes the backend key is privileged and never shipped to clients.
-   Receipt authorization is split: upload/AI/attach requires object ownership
-   **and** group membership, while viewing an already attached receipt requires
-   current group membership plus a verified expense reference to the exact
-   object path. A non-owner member can therefore view an attached receipt.
-9. Apply `007_settlements.sql` supplied by Codex when the Phase 5 settlement
-   decision is made. It must not be replaced with a locally invented settlement
-   script, and must not retroactively adjust the historical paid `70.00` debt.
-10. Regenerate `frontend/src/types/database.ts` from the live database after the
-   schema migrations are applied. TypeScript `number` is transport/display only;
-   never use it for money arithmetic.
-6. Apply `004_expense_rls_grants_proposal.sql` only after explicit approval. It
-   assumes the backend uses a privileged (service-role) key. Capture the exact
-   pre-change grant/policy snapshot; there is no safe generic rollback.
-7. Apply `005_harden_rpcs.sql`. It can be applied before or after `004`; both
-   orders end with RPC EXECUTE granted only to `authenticated`/`service_role`.
-   Verify spoofing rejection and that legitimate create/accept/update flows
-   still work with a non-production database first.
-8. After the Phase 4 integration branch's `006_private_receipt_storage.sql` is
-   merged and rehearsed, review/apply `007_settlements.sql`, confirming the live
-   debt primary key and numeric amount preflight. It adds an independent
-   debt-row ID and a partial unique key for current unpaid obligations; legacy
-   paid rows stay in `debt` and are not guessed into `settlement` history.
-9. Regenerate `frontend/src/types/database.ts` from the live database after
-   `007` is applied. TypeScript `number` is transport/display only; never use it
-   for money arithmetic.
+The integrated rehearsal used `postgres:16-alpine` and a freshly created
+loopback database named `buddy_bank_test_integration`. It applied `001`, the
+reconciliation script, `002` report/conversion, `003`, atomic `004`+`005`, `006`
+and `007` in the order above, then re-applied `007` to confirm stability.
+
+- Drift fixture: `360.00` stored vs `596.00` canonical, drift `236.00`.
+- Reconciliation: 4 rows changed, `360.00 → 596.00`; balances, expenses,
+  allocations and debt rows unchanged; second run changed 0 rows.
+- `002` report: only `accepted_zero_top_level_split` (review item).
+- Final state: 6 `NUMERIC(12,2)` columns, 5 `RESTRICT` financial FKs, 3 hardened
+  RPCs, 8 scoped policies, no permissive `Enable ...` policies, private receipts
+  bucket, `0` settlement rows, historical paid debt `70.00` preserved.
+- To make the synthetic fixture pass the strict `002` debt/balance preflight,
+  unpaid rows were normalised to the stored balances; the paid `70.00` row and
+  the expense drift were not altered, and no settlement event was invented.
+  Live debt/balance drift still requires human review before applying `002`.
 
 ## Rollback notes
 
-- The reconciliation script is single-transaction: an error rolls back all of
-  its work. It only changes derived `user_group.expense`; no other financial row
-  is touched. Restoring the old drifted values would require the captured
-  backup and is not recommended.
-- `001` rollback destroys creator information written since deployment.
+- Reconciliation is single-transaction and only changes derived
+  `user_group.expense`; reversing it requires the captured backup.
+- `001` rollback destroys creator information written after deployment.
 - `002` rollback reintroduces binary floating-point storage and cannot recover
-  sub-cent precision removed by conversion.
+  discarded sub-cent precision.
 - `003` requires restoring the exact FK actions captured before apply.
-- `004`/`005` have no generic automatic rollback: restore the captured grants,
+- `004`/`005` have no generic automatic rollback; restore the captured grants,
   policies, function definitions and `proconfig`/`prosecdef` state.
-- `006` rollback requires restoring the captured bucket settings and permissive
-  storage policies; it also requires reverting clients/backend to the old public
-  URL flow, which is not recommended.
+- `006` requires restoring bucket settings and permissive policies, plus
+  reverting clients/backend to the public URL flow (not recommended).
+- `007` requires restoring the captured debt primary key/index definitions and
+  dropping the settlement table; do not delete legacy paid debt rows.

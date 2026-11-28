@@ -2,25 +2,19 @@
 const { getDefaultConfig } = require("expo/metro-config");
 
 module.exports = (async () => {
-  const {
-    resolver: { sourceExts, assetExts: defaultAssetExts },
-  } = await getDefaultConfig(__dirname);
+  // Start from Expo's full default config, then only adjust SVG/WASM handling.
+  const config = getDefaultConfig(__dirname);
 
-  // ensure svg is handled by svg transformer and wasm is treated as an asset
-  const assetExts = defaultAssetExts.filter((ext) => ext !== "svg");
-  if (!assetExts.includes("wasm")) assetExts.push("wasm");
+  config.resolver.assetExts = config.resolver.assetExts.filter(
+    (ext) => ext !== "svg",
+  );
+  if (!config.resolver.assetExts.includes("wasm")) {
+    config.resolver.assetExts.push("wasm");
+  }
+  config.resolver.sourceExts = [...config.resolver.sourceExts, "svg"];
+  config.transformer.babelTransformerPath = require.resolve(
+    "react-native-svg-transformer/expo",
+  );
 
-  return {
-    transformer: {
-      // Nếu muốn ép dùng transformer của Expo:
-      babelTransformerPath:
-        require.resolve("react-native-svg-transformer/expo"),
-      // Nếu muốn ép dùng transformer của React Native (không qua expo-cli):
-      // babelTransformerPath: require.resolve("react-native-svg-transformer/react-native")
-    },
-    resolver: {
-      assetExts,
-      sourceExts: [...sourceExts, "svg", "ts", "tsx", "js", "json"],
-    },
-  };
+  return config;
 })();

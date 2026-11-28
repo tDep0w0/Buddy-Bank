@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "frontend",
-    "slug": "frontend",
+    "name": "Buddy Bank (Dev)",
+    "slug": "buddy-bank-dev",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.jpg",
-    "scheme": "frontend",
+    "icon": "./assets/images/icon.png",
+    "scheme": "buddybank-dev",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
@@ -17,10 +17,10 @@
           "NSAllowsArbitraryLoads": false
         }
       },
-      "bundleIdentifier": "frontend"
+      "bundleIdentifier": "com.buddybank.local.dev"
     },
     "android": {
-      "package": "frontend",
+      "package": "com.buddybank.local.dev",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
