@@ -3,34 +3,23 @@ import { View, Text, StyleSheet, TextInput } from 'react-native';
 import { Colors } from '@/constants/colors';
 
 type Props = {
-  amount: number;
-  onAmountChange: (v: number) => void;
+  value: string;
+  onAmountChange: (v: string) => void;
 };
 
-export const AmountHeader: React.FC<Props> = ({ amount, onAmountChange }) => {
-  const [text, setText] = React.useState('');
-
+export const AmountHeader: React.FC<Props> = ({ value, onAmountChange }) => {
   return (
     <View style={styles.container}>
       <Text style={styles.label}>TOTAL BILL</Text>
       <View style={styles.row}>
         <Text style={styles.currency}>$</Text>
         <TextInput
-          value={text}
+          value={value}
           onChangeText={(t) => {
             const normalized = t.replace(',', '.'); 
-            setText(normalized);
-            const n = Number(normalized);
-            onAmountChange(Number.isNaN(n) ? 0 : n);
+            onAmountChange(normalized);
           }}
-          onBlur={() => {
-            const n = Number(text.replace(',', '.')); 
-            if (!Number.isNaN(n)) {
-              setText(n.toFixed(2));
-            } else {
-              setText('');
-            }
-          }}
+          onBlur={() => onAmountChange(value.trim())}
           keyboardType="decimal-pad"
           placeholder="0.00"
           placeholderTextColor={Colors.textGray}

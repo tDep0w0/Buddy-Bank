@@ -9,17 +9,17 @@ export type Member = {
 export type Item = {
   id: string;
   name: string;
-  price: number;
+  priceCents: number;
   sharedWith: string[]; 
 };
 
 export type SplitShare = {
   memberId: string;
-  amount: number;
+  amountCents: number;
 };
 
 export type ReviewSplitResult = {
-  total: number;            
+  totalCents: number;
   items: Item[];          
   perMember: SplitShare[]; 
 };

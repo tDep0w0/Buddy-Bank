@@ -5,14 +5,16 @@ import { Ionicons } from "@expo/vector-icons";
 
 type Props = {
   onPress: () => void;
+  disabled?: boolean;
+  label?: string;
 }
 
-const AddExpensesButton: React.FC<Props> = ({ onPress }) => {
+const AddExpensesButton: React.FC<Props> = ({ onPress, disabled = false, label = "Add Expense" }) => {
   return (
     <View style={styles.container}>
-          <TouchableOpacity style={styles.button} onPress={onPress}>
+          <TouchableOpacity style={[styles.button, disabled && { opacity: 0.55 }]} onPress={onPress} disabled={disabled}>
             <Ionicons name="add" size={20} color={Colors.background}/>
-            <Text style={styles.text}>Add Expense</Text>
+            <Text style={styles.text}>{label}</Text>
           </TouchableOpacity>
         </View>
   );
