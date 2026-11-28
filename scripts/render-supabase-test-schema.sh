@@ -16,6 +16,11 @@ for migration in \
   011_group_lifecycle.sql \
   012_expense_payers_and_rules.sql \
   013_expense_refunds.sql \
+  014_friendship_lifecycle.sql \
+  015_direct_expense_context.sql \
+  016_settlement_lifecycle.sql \
+  017_financial_activity.sql \
+  018_pending_financial_lifecycle_guards.sql \
   create_avatars_bucket.sql; do
   printf '\n-- File: %s\n' "$migration"
   cat "$root/supabase/sql/$migration"

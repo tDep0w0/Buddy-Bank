@@ -204,7 +204,10 @@ async def update_expense_route(
         # uploaded by a different user. A replacement must belong to the actor.
         if expense_data.receipt_image_url != context.receipt_image_url:
             await _validate_attachment(expense_data.receipt_image_url, context.group_id, current_user.id)
-        updated = await update_expense(expense_id, expense_data, db, has_revision=if_match is not None)
+        updated = await update_expense(
+            expense_id, expense_data, db, actor_id=current_user.id,
+            has_revision=if_match is not None,
+        )
     except ExpenseValidationError as exc:
         raise _invalid_request(exc) from exc
     except DebtBalanceInvariantError as exc:
@@ -234,9 +237,9 @@ async def delete_expense_route(
                 raise _not_found()
             if if_match != f'"{existing.revision}"':
                 raise HTTPException(status_code=412, detail="This expense changed. Reload before deleting it.")
-            deleted = await delete_expense(expense_id, db, has_revision=True)
+            deleted = await delete_expense(expense_id, db, actor_id=current_user.id, has_revision=True)
         else:
-            deleted = await delete_expense(expense_id, db)
+            deleted = await delete_expense(expense_id, db, actor_id=current_user.id)
     except ExpenseValidationError as exc:
         raise _debt_conflict(exc) from exc
     except DebtBalanceInvariantError as exc:

@@ -10,7 +10,9 @@ from app.db.deps import get_db
 from app.schemas.group import (
     GroupCreate, GroupId, GroupInvitation, GroupManagement, GroupProfile, GroupSettings, RoleChange, Target,
 )
+from app.schemas.phase10 import DebtEdge
 from app.services import group as svc
+from app.services.finance import group_debts
 
 router = APIRouter(tags=["groups"])
 Actor = Annotated[AuthenticatedUser, Depends(get_current_user)]
@@ -42,6 +44,11 @@ async def inbox(actor: Actor, db: Read):
     return (await svc.rows(db, svc.INVITATIONS + '''
         where invitee_id = :actor and status = 'pending' order by i.created_at desc, i.id
     ''', actor=actor.id)).all()
+
+
+@router.get("/{group_id}/debts", response_model=list[DebtEdge])
+async def group_outstanding_debts(group_id: UUID, actor: Actor, db: Read):
+    return await group_debts(db, actor.id, group_id)
 
 
 @router.get("/{group_id}/management", response_model=GroupManagement)

@@ -1,88 +1,164 @@
-from decimal import Decimal
-from uuid import UUID
+from __future__ import annotations
+
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthenticatedUser, get_current_user
 from app.db.deps import get_db
-from app.services.money import MonetaryValueError, to_money
+from app.schemas.phase10 import (
+    ActivityRead,
+    DirectContextRead,
+    FriendBadge,
+    FriendDetail,
+    FriendRequestCreate,
+    FriendRequestRead,
+    FriendshipRead,
+    FriendSummary,
+    FinancialSummary,
+)
+from app.services import direct_group, friendship
+from app.services.finance import friend_detail, friend_summaries, financial_summary
+from app.services.financial_activity import list_activity
 
 router = APIRouter(tags=["friends"])
 
 
-class GroupDebtSummary(BaseModel):
-    id: UUID
-    name: str
-    you_owe: Decimal = Decimal("0.00")
-    owed_to_you: Decimal = Decimal("0.00")
-
-
-class FriendFinancialSummary(BaseModel):
-    id: UUID
-    username: str
-    realname: str
-    image_url: str | None
-    you_owe: Decimal = Decimal("0.00")
-    owed_to_you: Decimal = Decimal("0.00")
-    groups: list[GroupDebtSummary]
-
-
-@router.get("/financial-summary", response_model=list[FriendFinancialSummary])
+@router.get("/financial-summary", response_model=list[FriendSummary])
 async def get_friend_financial_summary(
     actor: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-):
-    # Use a single statement snapshot. The left joins include settled friends
-    # and shared groups, but never paid rows or groups either user cannot read.
-    result = await db.execute(text("""
-        with friends as (
-            select distinct case when user1_id = :actor then user2_id else user1_id end as id
-              from public.friend where :actor in (user1_id, user2_id)
-        ), shared as (
-            select member.user_id as friend_id, g.id, g.name
-              from public.user_group self
-              join public.user_group member on member.group_id = self.group_id
-              join friends f on f.id = member.user_id
-              join public."group" g on g.id = self.group_id
-             where self.user_id = :actor and self.active and member.active
-        )
-        select f.id, u.username, u.realname, u.image_url, s.id as group_id, s.name,
-               d.borrower_id = :actor as actor_owes, d.amount::numeric as amount
-          from friends f join public."user" u on u.id = f.id
-          left join shared s on s.friend_id = f.id
-          left join public.debt d on d.group_id = s.id and not d.is_paid and (
-               (d.borrower_id = :actor and d.lender_id = f.id) or
-               (d.borrower_id = f.id and d.lender_id = :actor))
-         order by lower(u.realname), f.id, lower(s.name), s.id
-    """), {"actor": actor.id})
-    friends: dict[UUID, FriendFinancialSummary] = {}
-    groups: dict[tuple[UUID, UUID], GroupDebtSummary] = {}
-    try:
-        for row in result.mappings():
-            friend = friends.get(row.id)
-            if friend is None:
-                friend = friends[row.id] = FriendFinancialSummary(
-                    id=row.id, username=row.username, realname=row.realname, image_url=row.image_url, groups=[]
-                )
-            if row.group_id is None:
-                continue
-            key = (row.id, row.group_id)
-            group = groups.get(key)
-            if group is None:
-                group = groups[key] = GroupDebtSummary(id=row.group_id, name=row.name)
-                friend.groups.append(group)
-            if row.amount is None:
-                continue
-            amount = to_money(row.amount, field="outstanding debt", strict_decimals=True)
-            if row.actor_owes:
-                friend.you_owe += amount
-                group.you_owe += amount
-            else:
-                friend.owed_to_you += amount
-                group.owed_to_you += amount
-    except MonetaryValueError as exc:
-        raise HTTPException(status_code=409, detail="Outstanding balances need review before they can be displayed.") from exc
-    return list(friends.values())
+) -> list[FriendSummary]:
+    return await friend_summaries(db, actor.id)
+
+
+@router.get("/summary", response_model=FinancialSummary)
+async def get_financial_summary(
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FinancialSummary:
+    return await financial_summary(db, actor.id)
+
+
+@router.get("/badge", response_model=FriendBadge)
+async def get_request_badge(
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FriendBadge:
+    return FriendBadge(count=await friendship.badge(db, actor.id))
+
+
+@router.post("/requests", response_model=FriendRequestRead)
+async def send_request(
+    body: FriendRequestCreate,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> FriendRequestRead:
+    return await friendship.send_request(db, actor.id, body.receiver_id, body.idempotency_key)
+
+
+@router.get("/requests/incoming", response_model=list[FriendRequestRead])
+async def get_incoming_requests(
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[FriendRequestRead]:
+    return await friendship.list_requests(db, actor.id, "incoming")
+
+
+@router.get("/requests/outgoing", response_model=list[FriendRequestRead])
+async def get_outgoing_requests(
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[FriendRequestRead]:
+    return await friendship.list_requests(db, actor.id, "outgoing")
+
+
+@router.get("/requests/{request_id}", response_model=FriendRequestRead)
+async def get_request(
+    request_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FriendRequestRead:
+    return await friendship.get_request(db, actor.id, request_id)
+
+
+@router.post("/requests/{request_id}/accept", response_model=FriendRequestRead)
+async def accept_request(
+    request_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> FriendRequestRead:
+    return await friendship.resolve_request(db, actor.id, request_id, "accept")
+
+
+@router.post("/requests/{request_id}/decline", response_model=FriendRequestRead)
+async def decline_request(
+    request_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> FriendRequestRead:
+    return await friendship.resolve_request(db, actor.id, request_id, "decline")
+
+
+@router.post("/requests/{request_id}/cancel", response_model=FriendRequestRead)
+async def cancel_request(
+    request_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> FriendRequestRead:
+    return await friendship.resolve_request(db, actor.id, request_id, "cancel")
+
+
+@router.get("/status/{user_id}", response_model=FriendshipRead)
+async def get_friendship_status(
+    user_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FriendshipRead:
+    profile = await friendship.person(db, user_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return FriendshipRead(friend=profile, status=await friendship.friendship_status(db, actor.id, user_id))
+
+
+@router.get("/{friend_id}/detail", response_model=FriendDetail)
+async def get_friend_detail(
+    friend_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FriendDetail:
+    return await friend_detail(db, actor.id, friend_id)
+
+
+@router.get("/{friend_id}/activity", response_model=list[ActivityRead])
+async def get_friend_activity(
+    friend_id: uuid.UUID,
+    limit: int = 50,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ActivityRead]:
+    detail = await friend_detail(db, actor.id, friend_id)
+    events: list[dict[str, object]] = []
+    for group in detail.groups:
+        events.extend(await list_activity(db, group.id, limit=limit))
+    events.sort(key=lambda row: (str(row["created_at"]), str(row["id"])), reverse=True)
+    return [ActivityRead(**row) for row in events[: max(1, min(limit, 100))]]
+
+
+@router.post("/{friend_id}/direct-context", response_model=DirectContextRead)
+async def create_direct_context(
+    friend_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> DirectContextRead:
+    return await direct_group.get_or_create(db, actor.id, friend_id)
+
+
+@router.delete("/{friend_id}", status_code=204)
+async def remove_friend(
+    friend_id: uuid.UUID,
+    actor: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    await friendship.remove_friend(db, actor.id, friend_id)

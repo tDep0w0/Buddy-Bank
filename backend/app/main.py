@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import expenses, friends, groups, receipts, settlements, users
+from app.api import expenses, finance, friends, groups, receipts, settlements, users
 
 app = FastAPI(title="Buddy-Bank API")
 
@@ -20,6 +20,7 @@ app.include_router(friends.router, prefix="/api/friends")
 app.include_router(expenses.router, prefix="/api/expenses", tags=["expenses"])
 app.include_router(settlements.router, prefix="/api/groups", tags=["settlements"])
 app.include_router(groups.router, prefix="/api/groups")
+app.include_router(finance.router, prefix="/api/finance", tags=["finance"])
 
 
 @app.get("/health", tags=["health"])

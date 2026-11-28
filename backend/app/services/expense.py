@@ -37,6 +37,7 @@ from app.services.accounting import (
 )
 from app.services.balance import apply_expense
 from app.services.debt import DebtBalanceInvariantError, refresh_debt
+from app.services.financial_activity import record_activity
 from app.services.money import to_money
 from app.services.refund import read_refunds, refuse_refunded_mutation
 
@@ -303,6 +304,13 @@ async def add_expense(
     db_items, db_splits = await _persist_details(db, db_expense, expense_data)
     await apply_expense(contribution.group_id, deltas, db)
     await refresh_debt(contribution.group_id, db)
+    await record_activity(
+        db, group_id=contribution.group_id, event_type="expense_created",
+        subject_type="expense", subject_id=db_expense.id,
+        dedupe_key=f"expense:{db_expense.id}:created", actor_id=creator_id,
+        amount=contribution.amount, occurred_on=expense_data.occurred_on,
+        metadata={"payer_id": str(expense_data.payer_id)},
+    )
 
     return _serialize_expense(db_expense, db_items, db_splits, contribution.payers)
 
@@ -322,7 +330,10 @@ def _advanced(expense: DBExpense) -> bool:
                 any(item.allocation_rule for item in expense.receipt_item))
 
 
-async def delete_expense(expense_id: uuid.UUID, db: AsyncSession, *, has_revision: bool = False) -> bool:
+async def delete_expense(
+    expense_id: uuid.UUID, db: AsyncSession, *, actor_id: uuid.UUID,
+    has_revision: bool = False,
+) -> bool:
     db_expense = await _load_expense(expense_id, db)
     if db_expense is None:
         return False
@@ -332,6 +343,7 @@ async def delete_expense(expense_id: uuid.UUID, db: AsyncSession, *, has_revisio
 
     await _require_historical_participants_active(db, db_expense)
     old_contribution = _contribution_from_stored(db_expense)
+    occurred_on = db_expense.occurred_on
     await apply_expense(
         old_contribution.group_id, old_contribution.member_expenses(sign=-1), db
     )
@@ -348,11 +360,19 @@ async def delete_expense(expense_id: uuid.UUID, db: AsyncSession, *, has_revisio
     await db.execute(delete(DBExpense.__table__).where(DBExpense.id == expense_id))
     await db.flush()
     await refresh_debt(old_contribution.group_id, db)
+    await record_activity(
+        db, group_id=old_contribution.group_id, event_type="expense_deleted",
+        subject_type="expense", subject_id=expense_id,
+        dedupe_key=f"expense:{expense_id}:deleted", actor_id=actor_id,
+        amount=old_contribution.amount, occurred_on=occurred_on,
+        metadata={"reversible": False},
+    )
     return True
 
 
 async def update_expense(
-    expense_id: uuid.UUID, expense_data: ExpenseCreate, db: AsyncSession, *, has_revision: bool = False,
+    expense_id: uuid.UUID, expense_data: ExpenseCreate, db: AsyncSession, *, actor_id: uuid.UUID,
+    has_revision: bool = False,
 ) -> ExpenseRead | None:
     new_contribution = validate_expense_request(expense_data)
 
@@ -401,5 +421,12 @@ async def update_expense(
 
     db_items, db_splits = await _persist_details(db, db_expense, expense_data)
     await refresh_debt(old_contribution.group_id, db)
+    await record_activity(
+        db, group_id=old_contribution.group_id, event_type="expense_updated",
+        subject_type="expense", subject_id=expense_id,
+        dedupe_key=f"expense:{expense_id}:updated:{uuid.uuid4()}", actor_id=actor_id,
+        amount=new_contribution.amount, occurred_on=expense_data.occurred_on,
+        metadata={"previous_amount": str(old_contribution.amount)},
+    )
 
     return _serialize_expense(db_expense, db_items, db_splits, new_contribution.payers)

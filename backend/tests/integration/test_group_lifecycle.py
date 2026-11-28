@@ -63,6 +63,16 @@ async def accept(bob, group):
     assert response.status_code == 204, response.text
 
 
+async def settle(alice, bob, group, payload):
+    """Borrower reports; recipient confirms. Returns the confirmation."""
+
+    report = await bob.post(group + "/payment-reports", json=payload)
+    assert report.status_code == 200, report.text
+    return await alice.post(
+        group + f"/payment-reports/{report.json()['id']}/confirm"
+    )
+
+
 def payload(group, **kwargs):
     return {**_payload(**kwargs), "group_id": group.split("/")[-1]}
 
@@ -156,7 +166,7 @@ async def test_departure_preserves_history_and_freezes_settled_expense(phase8, s
         assert ledger.status_code == 200
         assert (await b.post(group + "/leave")).status_code == 409
         assert (await a.delete(f"{group}/members/{B}")).status_code == 409
-        assert (await b.post(group + "/settlements", json=_settlement_payload())).status_code == 200
+        assert (await settle(a, b, group, _settlement_payload())).status_code == 200
         assert (await b.post(group + "/leave")).status_code == 204
         url = f"/expenses/{ledger.json()['id']}"
         assert (await b.get(url)).status_code == 404
@@ -203,7 +213,7 @@ async def test_lifecycle_races_expenses_and_never_hides_obligations(phase8, sess
         written, changed = await asyncio.gather(creation, lifecycle)
         if written.status_code == 200:
             assert changed.status_code == 409
-            assert (await b.post(group + "/settlements", json=_settlement_payload())).status_code == 200
+            assert (await settle(a, b, group, _settlement_payload())).status_code == 200
             retry = await (a.post(group + "/archive") if operation == "archive" else a.delete(f"{group}/members/{B}"))
             assert retry.status_code == 204
         else:
@@ -218,7 +228,7 @@ async def test_lifecycle_races_expenses_and_never_hides_obligations(phase8, sess
             async with client(session_factory, C) as c:
                 assert (await c.post(f"{group}/invitations/{pending['id']}/accept")).status_code == 409
             assert (await a.post("/expenses/", json=payload(group))).status_code == 409
-            assert (await b.post(group + "/settlements", json=_settlement_payload())).status_code == 409
+            assert (await b.post(group + "/payment-reports", json=_settlement_payload())).status_code == 409
             if written.status_code == 200:
                 url = f"/expenses/{written.json()['id']}"
                 assert (await a.get(url)).status_code == 200

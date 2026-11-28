@@ -57,26 +57,31 @@ async def search_user(user_id: str, q: str, table: str = "user"):
 
     requests = (
         supabase.table("friend_request")
-        .select("sender_id, receiver_id")
+        .select("sender_id, receiver_id, status")
         .or_(f"sender_id.eq.{user_id},receiver_id.eq.{user_id}")
+        .eq("status", "pending")
         .execute()
         .data
         or []
     )
 
-    requested_ids = set()
+    outgoing_ids: set[str] = set()
+    incoming_ids: set[str] = set()
     for r in requests:
-        requested_ids.add(r["sender_id"])
-        requested_ids.add(r["receiver_id"])
-    requested_ids.discard(user_id)
+        if r["sender_id"] == user_id:
+            outgoing_ids.add(r["receiver_id"])
+        elif r["receiver_id"] == user_id:
+            incoming_ids.add(r["sender_id"])
 
     for user in users:
         uid = user["id"]
 
         if uid in friend_ids:
             user["status"] = "friend"
-        elif uid in requested_ids:
-            user["status"] = "requested"
+        elif uid in outgoing_ids:
+            user["status"] = "pending_outgoing"
+        elif uid in incoming_ids:
+            user["status"] = "pending_incoming"
         else:
             user["status"] = "normal"
 

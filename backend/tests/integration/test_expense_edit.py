@@ -83,9 +83,15 @@ async def test_itemized_edit_keeps_receipt_and_rejects_unowned_replacement(pg, s
 
 async def test_edit_after_full_settlement_preserves_event_and_new_delta(pg, session_factory):
     await _setup_post_migration(pg)
-    async with make_expense_client(session_factory, A) as alice, make_settlement_client(session_factory, B) as bob:
+    async with (make_expense_client(session_factory, A) as alice,
+                make_settlement_client(session_factory, B) as bob,
+                make_settlement_client(session_factory, A) as lender):
         result = (await alice.post("/api/expenses/", json=_payload())).json()
-        recorded = await bob.post(f"/api/groups/{GROUP}/settlements", json=_settlement_payload())
+        report = await bob.post(f"/api/groups/{GROUP}/payment-reports", json=_settlement_payload())
+        assert report.status_code in (200, 201)
+        recorded = await lender.post(
+            f"/api/groups/{GROUP}/payment-reports/{report.json()['id']}/confirm"
+        )
         assert recorded.status_code in (200, 201)
         updated = await alice.put(f"/api/expenses/{result['id']}", headers=revision(result), json=_payload(
             amount="15.00", splits=[{"user_id": str(B), "amount": "15.00"}],

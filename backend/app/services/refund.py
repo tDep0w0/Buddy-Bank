@@ -12,6 +12,7 @@ from app.services.accounting import ExpenseContribution, ExpenseValidationError
 from app.services.allocation import allocate, cents, money
 from app.services.balance import apply_expense
 from app.services.debt import DebtBalanceInvariantError, refresh_debt
+from app.services.financial_activity import record_activity
 
 
 def fingerprint(expense_id: UUID, data: RefundCreate) -> bytes:
@@ -103,6 +104,12 @@ async def record_refund(db, expense_id, actor, key, digest, data: RefundCreate):
         [dict(id=parent.id, recipient=False, user=user, amount=value) for user, value in sorted(reductions.items())])
     await apply_expense(original.group_id, reversal.member_expenses(sign=-1), db)
     await refresh_debt(original.group_id, db)
+    await record_activity(
+        db, group_id=original.group_id, event_type="refund_recorded",
+        subject_type="refund", subject_id=parent.id,
+        dedupe_key=f"refund:{parent.id}:recorded", actor_id=actor, amount=amount,
+        occurred_on=data.occurred_on, metadata={"expense_id": str(expense_id)},
+    )
     return RefundRead(id=parent.id, expense_id=expense_id, actor_id=actor, amount=amount,
         created_at=parent.created_at, occurred_on=data.occurred_on, note=data.note, recipients=recipients,
         reductions=[{"user_id": user, "amount": value} for user, value in sorted(reductions.items())])

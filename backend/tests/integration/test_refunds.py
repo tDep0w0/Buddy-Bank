@@ -53,9 +53,16 @@ async def test_multiple_payer_partial_and_full_refunds(pg, session_factory):
 @pytest.mark.parametrize("other", ["refund", "edit"])
 async def test_refund_races_after_settlement(pg, session_factory, other):
     await _setup_post_migration(pg)
-    async with make_expense_client(session_factory, A) as alice, make_settlement_client(session_factory, B) as bob:
+    async with (make_expense_client(session_factory, A) as alice,
+                make_settlement_client(session_factory, B) as bob,
+                make_settlement_client(session_factory, A) as lender):
         created = (await alice.post("/api/expenses/", json=_payload())).json()
-        assert (await bob.post(f"/api/groups/{GROUP}/settlements", json=_settlement_payload())).is_success
+        report = await bob.post(f"/api/groups/{GROUP}/payment-reports", json=_settlement_payload())
+        assert report.is_success
+        confirmation = await lender.post(
+            f"/api/groups/{GROUP}/payment-reports/{report.json()['id']}/confirm"
+        )
+        assert confirmation.is_success
         url = f"/api/expenses/{created['id']}"
         post = f"{url}/refunds"
         request = body((A, "10.00"))
