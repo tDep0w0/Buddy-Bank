@@ -17,7 +17,7 @@ Phases 7–10 are locally **IMPLEMENTED / TESTED** on `feat/product-completion`:
 - Backend: `251 passed, 4 warnings in 32.10s` against disposable PostgreSQL 16; compile check passed.
 - Frontend: fresh `npm ci` succeeded (pre-existing ERESOLVE warnings and `46 vulnerabilities (35 moderate, 11 high)`; no forced dependency changes). `npm run lint`, `npm run typecheck`, `npm test` → `22 passed (22)` files / `125 passed (125)` tests in `567ms`.
 - Mobile tooling: `npx expo install --check` → dependencies up to date; `npx expo-doctor` → 18/18; iOS export → 1390 modules, `entry-05b89ff1e1c825a54d32fe23f8c07f98.hbc` (4.33 MB).
-- GitHub Actions: pending PR at this checkpoint; `.github/workflows/ci.yml` mirrors backend pytest+PostgreSQL, frontend `npm ci`/lint/typecheck/test and gitleaks. Device/Hosted checks are local-only evidence and are not CI claims.
+- GitHub Actions: [PR #4](https://github.com/tDep0w0/Buddy-Bank/pull/4) passed all three required jobs — backend (1m45s), frontend (1m17s) and secret-scan (7s). Device/Hosted checks are local-only evidence and are not CI claims.
 - BLOCKED: hosted Auth, RLS, PostgREST RPC, Storage, private bucket, generated types, migrations, approved provider extraction; authenticated mobile E2E, multi-device refresh, physical iPhone, real camera/gallery, VoiceOver/real accessibility and reduced-motion/haptic/cache verification.
 - Simulator: Expo Go 54 on the booted iPhone 16 Plus rendered the current iOS bundle from dummy loopback configuration (`iOS Bundled 749ms`, 1514 modules); OCR showed the sign-in screen only. `npx expo start --ios` could not auto-open Simulator because `xcode-select` points away from `/Applications/Xcode.app`, so the URL was opened with `simctl`. No authenticated Phase 10 screen or financial flow was exercised.
 
@@ -25,7 +25,7 @@ Phases 7–10 are locally **IMPLEMENTED / TESTED** on `feat/product-completion`:
 
 Use [test strategy](TEST-STRATEGY.md) for exact disposable PostgreSQL, backend, iOS and phone commands, and [local demo guide](../local-demo-guide.md) for `.env` and current callback configuration. Do not point acceptance flows at the unmigrated hosted database. Backend `/health` alone does not prove domain readiness.
 
-Branch: `feat/product-completion` (local, PR pending at this checkpoint). Verified base `101190b476733f10840dcc8a25dcbba58b2d373f`; final local HEAD `646122a14409b08d2745858c943f90aee3d8cc23`; 22 commits ahead. No merge is recorded here.
+Phases 7–10 were merged from `feat/product-completion` into `main` by [PR #4](https://github.com/tDep0w0/Buddy-Bank/pull/4) at merge commit `e183caadffca678a17c4a58482e758e4e308524a`. Verified base `101190b476733f10840dcc8a25dcbba58b2d373f`; final feature HEAD `72cd74a` before merge. The feature branch remains locally available but is no longer the active branch; Phase 11 starts from updated `main`.
 
 ## 15. Manual acceptance to perform on an approved disposable environment
 

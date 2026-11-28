@@ -26,7 +26,7 @@ This report replaces the earlier “not started” placeholder. Phase 7 initiall
 | iOS export | `npx expo export --platform ios` → 1390 modules, `entry-05b89ff1e1c825a54d32fe23f8c07f98.hbc` (4.33 MB) |
 | Fresh schema rehearsal | `FRESH_SCHEMA_OK tables=17 constraints=34` |
 | Upgrade preservation rehearsal | `UPGRADE_PRESERVATION_OK expense=100 payers=2 refunds=1 legacy_paid_debt=70 fabricated_activity=0` |
-| GitHub Actions | Pending PR at this checkpoint; local commands mirror CI jobs in `.github/workflows/ci.yml` |
+| GitHub Actions | [PR #4](https://github.com/tDep0w0/Buddy-Bank/pull/4): backend PASS (1m45s), frontend PASS (1m17s), secret-scan PASS (7s); all checks successful |
 
 The pre-Phase-10 working baseline was `76 passed across 16 files`; the earlier historical “66 passed” was the Phase 9 checkpoint and “19 passed” was a subset, not the full suite. Phase 10 adds 49 tests for a final `125` across `22` files. See [test strategy](TEST-STRATEGY.md).
 
@@ -75,4 +75,4 @@ Fresh install of `001`–`007` and `009`–`018`, required indexes/grants, `$100
 
 ## Acceptance
 
-Phase 10 is ready for normal code review and CI. It is not release acceptance and does not authorize hosted writes or deployment.
+Phase 10 was merged into `main` by [PR #4](https://github.com/tDep0w0/Buddy-Bank/pull/4) at merge commit `e183caadffca678a17c4a58482e758e4e308524a`. Local `main` and `origin/main` were fast-forwarded to that commit. This is still not release acceptance and does not authorize hosted writes or deployment.
