@@ -5,7 +5,7 @@ import SectionTitle from './SectionTitle';
 import ItemRow from './ItemRow';
 import { router } from 'expo-router';
 import { reviewStore } from '@/services/reviewStore';
-import type { Item, Member } from '../../../app/otherTab/review-item/types';
+import type { Item, Member } from '@/types/reviewItem';
 
 type Props = {
   items: Item[];
@@ -20,9 +20,7 @@ export default function ItemsList({ items, members }: Props) {
 
         <TouchableOpacity
           onPress={() => {
-            // TODO backend: add new item
-            console.log('Open Add Missing Item (UI)');
-            router.push('/otherTab/review-item/add-missing-item')            
+            router.push('/otherTab/review-item/add-missing-item');
           }}
         >
           <Text style={styles.addLink}>+ Add missing item</Text>

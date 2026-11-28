@@ -72,8 +72,10 @@ export default function SignupScreen() {
   };
 
   const handleGoogleSignUp = () => {
-    // Xử lý đăng nhập bằng Google ở đây 
-    console.log("Google Sign Up pressed");
+    Alert.alert(
+      "Chưa hỗ trợ",
+      "Google Sign-Up chưa sẵn sàng trên bản dev. Vui lòng dùng email và mật khẩu.",
+    );
   };
 
   return (

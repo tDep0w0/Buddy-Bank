@@ -1,6 +1,6 @@
 // app/appTab/groupTab/index.tsx
-import React, { useCallback, useEffect, useState } from "react";
-import { View, TextInput, StyleSheet, ActivityIndicator, Alert } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { View, Text, TextInput, StyleSheet, ActivityIndicator, Alert } from "react-native";
 import { Colors } from "../../../constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -26,7 +26,9 @@ export default function GroupTab() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState(""); 
   const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
 
   // Lấy UID khi mount
@@ -76,28 +78,26 @@ export default function GroupTab() {
   const fetchGroups = useCallback(async (opts?: { silent?: boolean }) => {
     if (!userId) return;
     try {
-      if (!opts?.silent) setLoading(true);
+      if (opts?.silent) setUpdating(true);
+      else setLoading(true);
       const rows = await getGroups(userId, query);
       //Rows have the format: { id, name, image_url, balance }
       setGroups(mapToUi(rows));
     } catch (e: any) {
       Alert.alert("Không thể tải nhóm", e?.message ?? "Đã xảy ra lỗi.");
     } finally {
-      if (!opts?.silent) setLoading(false);
+      if (opts?.silent) setUpdating(false);
+      else setLoading(false);
     }
   }, [userId, query, mapToUi]);
 
-  // Load the first time and when the query changes.
-  useEffect(() => {
-    if (userId) {
-      fetchGroups();
-    }
-  }, [userId, query, fetchGroups]);
-
-  // Reload when the screen is focused again.
+  // One loader for initial mount, query changes and refocus. Keeping the
+  // existing rows visible on silent refreshes avoids the list flicker.
   useFocusEffect(
     useCallback(() => {
-      if (userId) fetchGroups({ silent: true });
+      if (!userId) return;
+      fetchGroups({ silent: hasLoadedRef.current });
+      hasLoadedRef.current = true;
     }, [userId, fetchGroups])
   );
 
@@ -138,11 +138,14 @@ export default function GroupTab() {
       {loading ? (
         <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 16 }} />
       ) : (
-        <GroupScreenExpanButton
-          groups={groups}
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-        />
+        <>
+          {updating ? <Text style={styles.updating}>Updating…</Text> : null}
+          <GroupScreenExpanButton
+            groups={groups}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+          />
+        </>
       )}
 
       <AddGroupsButton onPress={() => router.push("/otherTab/createGroup")} />
@@ -173,5 +176,10 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: Colors.textGray,
     marginBottom: 18,
+  },
+  updating: {
+    color: Colors.textGray,
+    fontSize: 12,
+    marginBottom: 6,
   },
 });

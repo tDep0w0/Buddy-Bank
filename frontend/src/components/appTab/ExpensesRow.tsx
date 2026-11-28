@@ -1,4 +1,4 @@
-import { StyleSheet, View, Text, TouchableOpacity } from "react-native";
+import { Alert, StyleSheet, View, Text, TouchableOpacity } from "react-native";
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState, useRef } from 'react';
 import EditNDeleteModal from '@/components/appTab/EditNDeleteModal';
@@ -11,7 +11,14 @@ export type ExpenseInfo = {
   payer: string;
 };
 
-export default function ExpensesRow({ expenseInfo, onPress, }: { expenseInfo: ExpenseInfo, onPress?: () => void; }) {
+type Props = {
+  expenseInfo: ExpenseInfo;
+  onPress?: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+};
+
+export default function ExpensesRow({ expenseInfo, onPress, onEdit, onDelete }: Props) {
   const [modalVisible, setModalVisible] = useState(false);
   const [modalPosition, setModalPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const buttonRef = useRef<View>(null);
@@ -21,6 +28,25 @@ export default function ExpensesRow({ expenseInfo, onPress, }: { expenseInfo: Ex
       setModalPosition({ x: x + width, y: y + height });
     });
     setModalVisible(true);
+  };
+
+  const handleEdit = () => {
+    if (onEdit) {
+      onEdit();
+      return;
+    }
+    Alert.alert("Chưa hỗ trợ", "Sửa chi phí sẽ có trong bản sau.");
+  };
+
+  const handleDelete = () => {
+    if (!onDelete) {
+      Alert.alert("Chưa hỗ trợ", "Xóa chi phí chưa khả dụng ở màn hình này.");
+      return;
+    }
+    Alert.alert("Xóa chi phí?", "Hành động này không thể hoàn tác.", [
+      { text: "Hủy", style: "cancel" },
+      { text: "Xóa", style: "destructive", onPress: onDelete },
+    ]);
   };
 
   return (
@@ -50,8 +76,8 @@ export default function ExpensesRow({ expenseInfo, onPress, }: { expenseInfo: Ex
       <EditNDeleteModal
         isVisible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onEdit={() => console.log("Edit pressed")}
-        onDelete={() => console.log("Delete pressed")}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
         position={modalPosition}
       />
     </View>

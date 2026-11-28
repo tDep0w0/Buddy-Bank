@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Colors } from '@/constants/colors';
 import { router } from 'expo-router';
-import type { Item, Member } from '../../../app/otherTab/review-item/types';
+import type { Item, Member } from '@/types/reviewItem';
 import { formatCents } from '@/services/money';
 
 type Props = {
@@ -23,8 +23,6 @@ export default function ItemRow({ item, members }: Props) {
   return (
     <TouchableOpacity
       onPress={() => {
-        // TODO backend: Open edit-item screen
-        console.log('Open Edit Item (UI)', item);
         router.push({
           pathname: '/otherTab/review-item/edit-item',
           params: { item: JSON.stringify(item) },

@@ -65,7 +65,6 @@ const SelectCategoriesModal: React.FC<Props> = ({
                 <Pressable
                   onPress={() => {
                     onSelect(item.id);                 // UI-only
-                    console.log('Selected category (UI)', item); // TODO backend: save category
                     onClose();
                   }}
                   style={[

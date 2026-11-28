@@ -1,16 +1,14 @@
-// app/review-items/types.ts
-
 export type Member = {
   id: string;
   name: string;
-  avatarUrl?: string; // tuỳ chọn, để sẵn nếu sau này backend có url ảnh
+  avatarUrl?: string;
 };
 
 export type Item = {
   id: string;
   name: string;
   priceCents: number;
-  sharedWith: string[]; 
+  sharedWith: string[];
 };
 
 export type SplitShare = {
@@ -20,6 +18,6 @@ export type SplitShare = {
 
 export type ReviewSplitResult = {
   totalCents: number;
-  items: Item[];          
-  perMember: SplitShare[]; 
+  items: Item[];
+  perMember: SplitShare[];
 };

@@ -1,5 +1,5 @@
 // app/appTab/friendTab/index.tsx
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   FlatList,
@@ -30,7 +30,9 @@ export default function FriendsScreen() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState(""); // debounced search
   const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [friends, setFriends] = useState<FriendUI[]>([]);
 
   // get UID when mount
@@ -74,25 +76,25 @@ export default function FriendsScreen() {
   const fetchFriends = useCallback(async (opts?: { silent?: boolean }) => {
     if (!userId) return;
     try {
-      if (!opts?.silent) setLoading(true);
+      if (opts?.silent) setUpdating(true);
+      else setLoading(true);
       const rows = await getFriends(userId, query);
       setFriends(mapToUI(rows));
     } catch (e: any) {
       Alert.alert("Unable to load friend list", e?.message ?? "An error has occurred.");
     } finally {
-      if (!opts?.silent) setLoading(false);
+      if (opts?.silent) setUpdating(false);
+      else setLoading(false);
     }
   }, [userId, query, mapToUI]);
 
-  // Load lần đầu và khi query đổi
-  useEffect(() => {
-    if (userId) fetchFriends();
-  }, [userId, query, fetchFriends]);
-
-  // Refresh khi tab được focus trở lại (ví dụ quay lại từ màn hình khác)
+  // Một loader cho lần đầu, thay đổi query và quay lại tab. Giữ danh sách cũ
+  // hiển thị trong lúc refresh im lặng để tránh giật màn hình.
   useFocusEffect(
     useCallback(() => {
-      if (userId) fetchFriends({ silent: true });
+      if (!userId) return;
+      fetchFriends({ silent: hasLoadedRef.current });
+      hasLoadedRef.current = true;
     }, [userId, fetchFriends])
   );
 
@@ -134,7 +136,9 @@ export default function FriendsScreen() {
       {loading ? (
         <ActivityIndicator color={Colors.primary} style={{ marginTop: 16 }} />
       ) : (
-        <FlatList
+        <>
+          {updating ? <Text style={styles.updating}>Updating…</Text> : null}
+          <FlatList
           data={friends}                     
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => <FriendRow friend={item} />}
@@ -155,6 +159,7 @@ export default function FriendsScreen() {
           maxToRenderPerBatch={12}
           windowSize={7}
         />
+        </>
       )}
     </View>
   );
@@ -183,5 +188,10 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: Colors.textGray,
     marginBottom: 18,
+  },
+  updating: {
+    color: Colors.textGray,
+    fontSize: 12,
+    marginBottom: 6,
   },
 });
