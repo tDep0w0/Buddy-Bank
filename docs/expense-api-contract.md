@@ -196,7 +196,7 @@ an array of validation issues; a `422` from an accounting/money service contains
 | `403` | `Only the expense creator may modify this expense` (non-creator or legacy `created_by IS NULL`). | Read-only for that expense. |
 | `403` | `Cross-group expense reassignment is not allowed` (PUT body `group_id` differs from stored). | Keep the original group. |
 | `404` | `Expense not found` for missing ID **or** inaccessible group. | Treat both as not visible; do not disclose existence. |
-| `409` | Debt balance invariant failure during refresh. Legacy paid debt history does not block a current obligation after migration `006`. | Do not retry unchanged; the whole mutation was rolled back. Review the group's balance ledger first. |
+| `409` | Debt balance invariant failure during refresh. Legacy paid debt history does not block a current obligation after migration `007`. | Do not retry unchanged; the whole mutation was rolled back. Review the group's balance ledger first. |
 | `422` | Schema/service validation: bad UUID, missing fields, extra `created_by`, bad enum, duplicate/invalid splits, unequal item/top-level allocations, invalid or overflowing money, cumulative balance overflow. | Fix the request; no financial write is committed. |
 | `503` | Auth service unavailable during token validation. | Retry later; not an authorization failure. |
 

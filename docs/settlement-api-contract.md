@@ -56,6 +56,11 @@ ordered newest first and use the same DTO and Decimal-string amount format as
 the write response. A nonmember receives `404` to avoid exposing whether the
 group exists.
 
+This endpoint returns only verified records written to `settlement`. Legacy
+`debt.is_paid = true` rows are not converted or included here: the old schema
+does not establish when payment happened or who recorded it. The debt screen
+labels those rows separately and omits payment date and recorder information.
+
 ## Idempotency
 
 `idempotency_key` is a client-generated UUID, unique within a group. Retrying
@@ -63,6 +68,10 @@ the same request with the same key returns the original response, including
 after its debt has been cleared. Reusing that key with a different actor,
 lender, or amount returns `409`. The key is persisted with the settlement and
 checked while the group lock is held.
+
+The frontend creates the key once when a borrower confirms a debt and keeps
+that request intent for retries. If the response outcome is uncertain, retry
+uses the same group, lender, Decimal string, and key.
 
 ## Authorization and errors
 

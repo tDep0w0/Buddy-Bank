@@ -4,7 +4,7 @@ Run these in the [Supabase SQL Editor](https://supabase.com/dashboard/project/_/
 of your project, **in order**, after the base schema (tables) already exists.
 
 > Status: every script below is **prepared/reviewed locally only**. None of the
-> `001`–`005` migrations or the hardened RPC replacements has been applied to the
+> `001`–`007` migrations or the hardened RPC replacements has been applied to the
 > live Supabase project. See `plan/LIVE-SUPABASE-AUDIT.md` for the read-only
 > live-state evidence behind this ordering.
 
@@ -21,7 +21,8 @@ of your project, **in order**, after the base schema (tables) already exists.
 | `003_protect_financial_history_on_account_deletion.sql` | 4 | Prepared FK protection against account-deletion cascades (requires lead approval) |
 | `004_expense_rls_grants_proposal.sql` | 4 | Revised RLS/grants proposal matching live permissive policies and grants |
 | `005_harden_rpcs.sql` | 4 | Hardened SECURITY DEFINER replacements for create/accept/update RPCs |
-| `006_settlements.sql` | 5 | Add offline settlement history and make unpaid debts derived rows without deleting legacy paid rows |
+| `006_private_receipt_storage.sql` | 4 | Private receipt storage migration owned by the parallel Phase 4 integration worktree; merge before the integrated rehearsal |
+| `007_settlements.sql` | 5 | Add offline settlement history and make unpaid debts derived rows without deleting legacy paid rows |
 
 Each script is idempotent where possible (`CREATE OR REPLACE`,
 `DROP FUNCTION IF EXISTS`, `DROP POLICY IF EXISTS`, `CREATE OR REPLACE TRIGGER`).
@@ -73,12 +74,13 @@ Each script is idempotent where possible (`CREATE OR REPLACE`,
    orders end with RPC EXECUTE granted only to `authenticated`/`service_role`.
    Verify spoofing rejection and that legitimate create/accept/update flows
    still work with a non-production database first.
-8. Review and apply `006_settlements.sql` only after `001`–`005`, confirming the
-   live debt primary key and numeric amount preflight. It adds an independent
+8. After the Phase 4 integration branch's `006_private_receipt_storage.sql` is
+   merged and rehearsed, review/apply `007_settlements.sql`, confirming the live
+   debt primary key and numeric amount preflight. It adds an independent
    debt-row ID and a partial unique key for current unpaid obligations; legacy
    paid rows stay in `debt` and are not guessed into `settlement` history.
 9. Regenerate `frontend/src/types/database.ts` from the live database after
-   `006` is applied. TypeScript `number` is transport/display only; never use it
+   `007` is applied. TypeScript `number` is transport/display only; never use it
    for money arithmetic.
 
 ## Rollback notes
