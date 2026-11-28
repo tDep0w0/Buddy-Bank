@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { API_URL, getAuthHeaders } from "./api";
 import { Database } from "@/types/database";
 
 type UserUpdate = Database["public"]["Tables"]["user"]["Update"]; 
@@ -7,8 +8,29 @@ export async function updateUserProfile(
   uid: string,
   payload: Partial<UserUpdate>,
 ): Promise<void> {
-  const { error } = await supabase.from("user").update(payload).eq("id", uid);
-  if (error) throw error;
+  if (!uid) throw new Error("No active session");
+
+  // The live `public.user` table only grants SELECT to clients. Saving goes
+  // through the backend service-role client, which also creates a missing row.
+  const headers = await getAuthHeaders(true);
+  const res = await fetch(`${API_URL}/users/me`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    let message = `Profile update failed (${res.status})`;
+    try {
+      const body = await res.json();
+      const detail = body?.detail;
+      if (typeof detail === "string") message = detail;
+      else if (Array.isArray(detail) && detail[0]?.msg) message = detail[0].msg;
+    } catch {
+      // Keep the status-based message.
+    }
+    throw new Error(message);
+  }
 }
 
 export type UserProfile = {
@@ -17,6 +39,7 @@ export type UserProfile = {
   username: string | null;
   realname: string | null;
   image_url: string | null;
+  exists: boolean;
 };
 
 /**
@@ -37,7 +60,7 @@ export async function getUserProfile(uid?: string): Promise<UserProfile> {
     .from("user")
     .select("id, username, realname, image_url")
     .eq("id", id)
-    .single();
+    .maybeSingle();
 
   if (error) throw error;
 
@@ -47,6 +70,7 @@ export async function getUserProfile(uid?: string): Promise<UserProfile> {
     username: data?.username ?? null,
     realname: data?.realname ?? null,
     image_url: data?.image_url ?? null,
+    exists: Boolean(data),
   };
 }
 

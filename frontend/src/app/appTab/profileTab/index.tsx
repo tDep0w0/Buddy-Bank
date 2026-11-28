@@ -52,6 +52,7 @@ export default function ProfileTab() {
 
   // Backend state snapshot to compare change
   const [serverProfile, setServerProfile] = useState<UserProfile | null>(null);
+  const [profileMissing, setProfileMissing] = useState(false);
 
   const [logoutVisible, setLogoutVisible] = useState(false);
 
@@ -102,6 +103,7 @@ export default function ProfileTab() {
         if (!mounted) return;
 
         setServerProfile(profile);
+        setProfileMissing(!profile.exists);
         setEmail(profile.email || "");
         setName(profile.realname || "");
         setUsername(profile.username || "");
@@ -185,6 +187,7 @@ export default function ProfileTab() {
 
       const refreshed = await getUserProfile(uid);
       setServerProfile(refreshed);
+      setProfileMissing(!refreshed.exists);
       setEmail(refreshed.email);
       setName(refreshed.realname ?? "");
       setUsername(refreshed.username ?? "");
@@ -223,6 +226,12 @@ export default function ProfileTab() {
     <View style={styles.container}>
       {/* Avatar */}
       <AvatarPicker avatar={avatar} onChangeAvatar={(a) => setAvatar(a)} />
+
+      {profileMissing ? (
+        <Text style={styles.missingNotice}>
+          Chưa có hồ sơ cho tài khoản này. Nhấn Edit rồi Save để tạo.
+        </Text>
+      ) : null}
 
       {/* Name */}
       <ProfileInfoTF
@@ -356,6 +365,13 @@ const styles = StyleSheet.create({
     marginRight: 4,
     fontSize: 18,
     fontWeight: "600",
+  },
+  missingNotice: {
+    color: "#ffcc80",
+    fontSize: 13,
+    textAlign: "center",
+    marginHorizontal: 24,
+    marginBottom: 8,
   },
 
   // modal

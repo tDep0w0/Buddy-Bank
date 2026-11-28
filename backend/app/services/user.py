@@ -1,3 +1,7 @@
+import re
+import uuid
+from typing import Any
+
 from app.core.config import supabase
 
 
@@ -68,3 +72,64 @@ async def search_user(user_id: str, q: str, table: str = "user"):
             user["status"] = "normal"
 
     return users
+
+
+def _name_from_email(email: str | None) -> str:
+    base = (email or "user").split("@", 1)[0].lower()
+    base = re.sub(r"[^a-z0-9_]", "", base)[:20] or "user"
+    if len(base) < 3:
+        base = (base + "user")[:3]
+    return base
+
+
+async def upsert_profile(
+    user_id: uuid.UUID,
+    email: str | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Create or update the caller's profile using the service-role client.
+
+    Live RLS on ``public.user`` only grants SELECT, so the client cannot insert
+    a missing row itself. The identity still comes from the verified token,
+    never from the request body.
+    """
+
+    uid = str(user_id)
+    existing_rows = (
+        supabase.table("user")
+        .select("id, username, realname, image_url")
+        .eq("id", uid)
+        .execute()
+        .data
+        or []
+    )
+    existing = existing_rows[0] if existing_rows else {}
+    fallback = _name_from_email(email)
+
+    username = payload.get("username", existing.get("username") or fallback)
+    if "username" in payload or not existing:
+        conflicts = (
+            supabase.table("user")
+            .select("id")
+            .eq("username", username)
+            .execute()
+            .data
+            or []
+        )
+        if any(str(row["id"]) != uid for row in conflicts):
+            username = f"{username}_{uid.replace('-', '')[:8]}"[:24]
+
+    values = {
+        "id": uid,
+        "username": username,
+        "realname": payload.get("realname")
+        or existing.get("realname")
+        or email
+        or fallback,
+        "image_url": (
+            payload["image_url"] if "image_url" in payload else existing.get("image_url")
+        ),
+    }
+
+    result = supabase.table("user").upsert(values, on_conflict="id").execute()
+    return (result.data or [values])[0]
