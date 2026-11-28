@@ -2,70 +2,157 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from decimal import Decimal
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.db.models import ExpenseCategory
+from app.services.money import MonetaryValueError, to_money
+
+
+def _positive_money(value: object, field: str) -> Decimal:
+    try:
+        return to_money(value, field=field, strict_decimals=True)
+    except MonetaryValueError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _read_money(value: object, field: str) -> Decimal:
+    try:
+        return to_money(
+            value,
+            field=field,
+            allow_zero=True,
+            strict_decimals=False,
+        )
+    except MonetaryValueError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 class ExpenseSplitCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     user_id: uuid.UUID
-    amount: float
+    amount: Decimal
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, value: object) -> Decimal:
+        return _positive_money(value, "split amount")
 
 
 class ReceiptItemCreate(BaseModel):
-    name: str
-    price: float
-    splits: list[ExpenseSplitCreate]
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    price: Decimal
+    splits: list[ExpenseSplitCreate] = Field(min_length=1)
+
+    @field_validator("price", mode="before")
+    @classmethod
+    def validate_price(cls, value: object) -> Decimal:
+        return _positive_money(value, "item price")
+
+    @field_validator("splits")
+    @classmethod
+    def validate_unique_split_users(
+        cls, splits: list[ExpenseSplitCreate]
+    ) -> list[ExpenseSplitCreate]:
+        user_ids = [split.user_id for split in splits]
+        if len(user_ids) != len(set(user_ids)):
+            raise ValueError("each participant may appear only once per item")
+        return splits
 
 
 class ExpenseCreate(BaseModel):
+    # created_by is derived from the verified bearer identity; client input is
+    # rejected instead of silently ignored.
+    model_config = ConfigDict(extra="forbid")
+
     payer_id: uuid.UUID
     group_id: uuid.UUID
     receipt_image_url: Optional[str] = None
-    amount: float
-    description: str
+    amount: Decimal
+    description: str = Field(min_length=1)
     category: ExpenseCategory
     items: Optional[list[ReceiptItemCreate]] = None
-    splits: list[ExpenseSplitCreate]
+    splits: list[ExpenseSplitCreate] = Field(min_length=1)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, value: object) -> Decimal:
+        return _positive_money(value, "expense amount")
+
+    @field_validator("splits")
+    @classmethod
+    def validate_unique_split_users(
+        cls, splits: list[ExpenseSplitCreate]
+    ) -> list[ExpenseSplitCreate]:
+        user_ids = [split.user_id for split in splits]
+        if len(user_ids) != len(set(user_ids)):
+            raise ValueError("each participant may appear only once in splits")
+        return splits
+
+    @model_validator(mode="after")
+    def validate_allocations(self) -> "ExpenseCreate":
+        from app.services.accounting import ExpenseValidationError, validate_expense_request
+
+        try:
+            validate_expense_request(self)
+        except ExpenseValidationError as exc:
+            raise ValueError(str(exc)) from exc
+        return self
 
 
 class ExpenseSplitRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
     id: uuid.UUID
     expense_id: uuid.UUID
     receipt_item_id: Optional[uuid.UUID] = None
     user_id: uuid.UUID
-    amount: float
+    amount: Decimal
     created_at: datetime.datetime
 
-    class Config:
-        orm_mode = True
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, value: object) -> Decimal:
+        return _read_money(value, "split amount")
 
 
 class ReceiptItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
     id: uuid.UUID
     expense_id: uuid.UUID
     name: str
-    price: float
+    price: Decimal
     created_at: datetime.datetime
-    splits: list[ExpenseSplitRead] = []
+    splits: list[ExpenseSplitRead] = Field(default_factory=list)
 
-    class Config:
-        orm_mode = True
+    @field_validator("price", mode="before")
+    @classmethod
+    def validate_price(cls, value: object) -> Decimal:
+        return _read_money(value, "item price")
 
 
 class ExpenseRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
     id: uuid.UUID
     payer_id: uuid.UUID
     group_id: uuid.UUID
+    created_by: Optional[uuid.UUID] = None
     receipt_image_url: Optional[str] = None
-    amount: float
+    amount: Decimal
     description: str
     category: ExpenseCategory
     created_at: datetime.datetime
-    splits: list[ExpenseSplitRead] = []
-    items: list[ReceiptItemRead] = []
+    splits: list[ExpenseSplitRead] = Field(default_factory=list)
+    items: list[ReceiptItemRead] = Field(default_factory=list)
 
-    class Config:
-        orm_mode = True
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, value: object) -> Decimal:
+        return _read_money(value, "expense amount")

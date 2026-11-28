@@ -7,13 +7,15 @@ import {
   TextInput,
   TouchableOpacity,
   Image,
+  Alert,
 } from "react-native";
 import { Colors } from "@/constants/colors";
 import SectionTitle from "@/components/appTab/reviewItems/SectionTitle";
 import { router } from "expo-router";
 import { useReviewStore, reviewStore } from "@/services/reviewStore";
+import { parseMoneyToCents } from "@/services/money";
 
-type Row = { id: string; name: string; included: boolean; amount: number };
+type Row = { id: string; name: string; included: boolean };
 
 export default function AddMissingItemScreen() {
   const { members } = useReviewStore();
@@ -25,20 +27,12 @@ export default function AddMissingItemScreen() {
       id: m.id,
       name: m.name,
       included: false,
-      amount: 0,
     })),
   );
 
   const toggleRow = (id: string) => {
     setRows((prev) =>
       prev.map((r) => (r.id === id ? { ...r, included: !r.included } : r)),
-    );
-  };
-
-  const setAmount = (id: string, v: string) => {
-    const num = Number(v) || 0;
-    setRows((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, amount: num } : r)),
     );
   };
 
@@ -92,16 +86,6 @@ export default function AddMissingItemScreen() {
               />
               <Text style={styles.rowName}>{r.name}</Text>
 
-              <View style={styles.amountField}>
-                <Text style={styles.currency}>$</Text>
-                <TextInput
-                  value={String(r.amount)}
-                  keyboardType="decimal-pad"
-                  onChangeText={(v) => setAmount(r.id, v)}
-                  style={styles.amountInput}
-                  editable={r.included}
-                />
-              </View>
             </View>
           ))}
         </View>
@@ -112,15 +96,12 @@ export default function AddMissingItemScreen() {
       <View style={styles.footer}>
         <TouchableOpacity
           onPress={() => {
-            const includedIds = rows.filter((r) => r.included).map((r) => r.id);
-            reviewStore.addItem({
-              id: `manual_${Date.now()}`,
-              name,
-              price: Number(price) || 0,
-              sharedWith:
-                includedIds.length > 0 ? includedIds : members.map((m) => m.id),
-            });
-            router.back();
+            try {
+              const includedIds = rows.filter((r) => r.included).map((r) => r.id);
+              if (!name.trim() || !includedIds.length) throw new Error("Enter an item name and assign at least one participant.");
+              reviewStore.addItem({ id: `manual_${Date.now()}`, name: name.trim(), priceCents: parseMoneyToCents(price), sharedWith: includedIds });
+              router.back();
+            } catch (error) { Alert.alert("Invalid item", error instanceof Error ? error.message : "Check item details."); }
           }}
           style={styles.primaryBtn}
           activeOpacity={0.9}

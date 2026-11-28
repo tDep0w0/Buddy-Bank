@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Colors } from '@/constants/colors';
 import { router } from 'expo-router';
 import type { Item, Member } from '../../../app/otherTab/review-item/types';
+import { formatCents } from '@/services/money';
 
 type Props = {
   item: Item;
@@ -40,7 +41,7 @@ export default function ItemRow({ item, members }: Props) {
         </View>
       </View>
 
-      <Text style={styles.price}>${item.price.toFixed(2)}</Text>
+      <Text style={styles.price}>${formatCents(item.priceCents)}</Text>
       <Text style={styles.chev}>{'›'}</Text>
     </TouchableOpacity>
   );

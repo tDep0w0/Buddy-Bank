@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet, ScrollView } from "react-native";
 import ExpensesRow from "./ExpensesRow";
 import { Colors } from "@/constants/colors";
+import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 
 export type GroupExpense = {
   id: string;
@@ -89,7 +90,7 @@ export default function ExpensesContent({ expenses, onPressExpense }: Props) {
               <ExpensesRow
                 expenseInfo={{
                   name: expense.description || "(no description)",
-                  amount: Number(expense.amount),
+                  amount: formatCents(parseStoredMoneyToCents(String(expense.amount))),
                   time: timeLabel(expense.created_at),
                   payer: expense.payer?.username ?? "Unknown",
                 }}

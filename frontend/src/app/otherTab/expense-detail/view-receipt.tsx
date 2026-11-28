@@ -1,16 +1,14 @@
 import React from 'react';
-import { View, StyleSheet, Image } from 'react-native';
+import { View, StyleSheet, Image, Text } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { Colors } from '@/constants/colors';
 
 export default function ExpenseDetailViewReceipt() {
+  const { receiptImageUrl } = useLocalSearchParams<{ receiptImageUrl?: string }>();
   return (
     <View style={styles.screen}>
       <View style={styles.center}>
-        <Image
-          source={require('../../../../assets/images/dummy_bill.jpg')}
-          style={styles.img}
-          resizeMode="contain"
-        />
+        {receiptImageUrl ? <Image source={{ uri: receiptImageUrl }} style={styles.img} resizeMode="contain" /> : <Text style={{ color: 'white' }}>Receipt image unavailable.</Text>}
       </View>
     </View>
   );

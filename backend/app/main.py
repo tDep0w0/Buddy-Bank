@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import receipts, users
+from app.api import expenses, receipts, settlements, users
 
 app = FastAPI(title="Buddy-Bank API")
 
@@ -16,6 +16,8 @@ app.add_middleware(
 
 app.include_router(receipts.router, prefix="/api/receipts", tags=["receipts"])
 app.include_router(users.router, prefix="/api/users", tags=["users"])
+app.include_router(expenses.router, prefix="/api/expenses", tags=["expenses"])
+app.include_router(settlements.router, prefix="/api/groups", tags=["settlements"])
 
 
 @app.get("/health", tags=["health"])

@@ -7,13 +7,15 @@ import {
   TextInput,
   TouchableOpacity,
   Image,
+  Alert,
 } from "react-native";
 import { Colors } from "@/constants/colors";
 import SectionTitle from "@/components/appTab/reviewItems/SectionTitle";
 import { useLocalSearchParams, router } from "expo-router";
 import { useReviewStore, reviewStore } from "@/services/reviewStore";
+import { formatCents, parseMoneyToCents } from "@/services/money";
 
-type Row = { id: string; name: string; included: boolean; amount: number };
+type Row = { id: string; name: string; included: boolean };
 
 export default function EditItemScreen() {
   const { item: itemParam } = useLocalSearchParams<{ item?: string }>();
@@ -25,7 +27,7 @@ export default function EditItemScreen() {
         ? (JSON.parse(itemParam) as {
             id: string;
             name: string;
-            price: number;
+            priceCents: number;
             sharedWith: string[];
           })
         : undefined;
@@ -35,18 +37,16 @@ export default function EditItemScreen() {
   }, [itemParam]);
 
   const [name, setName] = useState(parsed?.name ?? "");
-  const [price, setPrice] = useState<string>(String(parsed?.price ?? 0));
+  const [price, setPrice] = useState<string>(parsed ? formatCents(parsed.priceCents) : "");
 
   // Build rows from real members, marking those in sharedWith as included
   const [rows, setRows] = useState<Row[]>(
     members.map((m) => {
       const isIncluded = parsed?.sharedWith?.includes(m.id) ?? false;
-      const splitCount = parsed?.sharedWith?.length || 1;
       return {
         id: m.id,
         name: m.name,
         included: isIncluded,
-        amount: isIncluded ? (parsed?.price ?? 0) / splitCount : 0,
       };
     }),
   );
@@ -56,13 +56,6 @@ export default function EditItemScreen() {
       prev.map((r) => (r.id === id ? { ...r, included: !r.included } : r)),
     );
   };
-  const setAmount = (id: string, v: string) => {
-    const num = Number(v) || 0;
-    setRows((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, amount: num } : r)),
-    );
-  };
-
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -113,15 +106,6 @@ export default function EditItemScreen() {
               />
               <Text style={styles.rowName}>{r.name}</Text>
 
-              <View style={styles.amountField}>
-                <Text style={styles.currency}>$</Text>
-                <TextInput
-                  value={String(r.amount)}
-                  keyboardType="decimal-pad"
-                  onChangeText={(v) => setAmount(r.id, v)}
-                  style={styles.amountInput}
-                />
-              </View>
             </View>
           ))}
         </View>
@@ -132,17 +116,19 @@ export default function EditItemScreen() {
       <View style={styles.footer}>
         <TouchableOpacity
           onPress={() => {
-            if (parsed) {
+            try {
+              if (!parsed) throw new Error("This receipt item could not be loaded.");
               const includedIds = rows
                 .filter((r) => r.included)
                 .map((r) => r.id);
+              if (!name.trim() || includedIds.length === 0) throw new Error("Enter a name and assign at least one participant.");
               reviewStore.updateItem(parsed.id, {
                 name,
-                price: Number(price) || 0,
+                priceCents: parseMoneyToCents(price),
                 sharedWith: includedIds,
               });
-            }
-            router.back();
+              router.back();
+            } catch (error) { Alert.alert("Invalid item", error instanceof Error ? error.message : "Check item details."); }
           }}
           style={styles.primaryBtn}
           activeOpacity={0.9}

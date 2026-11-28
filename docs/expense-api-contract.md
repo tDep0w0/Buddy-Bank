@@ -1,0 +1,214 @@
+# Expense API contract (FastAPI)
+
+**Status:** authoritative contract for the Phase 4 expense backend. **Prepared only:** it
+documents the implemented routes; it does not change frontend code, deploy RLS, or apply
+remote migrations. The frontend still reads some financial tables directly through
+Supabase; see `supabase/sql/004_expense_rls_grants_proposal.sql` for the prepared RLS and
+grant review.
+
+Base URL: `process.env.EXPO_PUBLIC_API_URL || http://localhost:8000/api`.
+Router prefix: `/api/expenses`. All paths below are relative to that prefix.
+
+## 1. Authentication
+
+Every endpoint requires:
+
+```http
+Authorization: Bearer <Supabase access token>
+```
+
+Identity is derived only from `get_current_user()` in `backend/app/api/deps.py`, which
+validates the token with `supabase.auth.get_user(token)`. No client-supplied user ID is
+trusted as the caller. `created_by` is always written from the verified actor and must
+never be present in a request body (`extra="forbid"`).
+
+| Status | Meaning |
+|---|---|
+| `401` | Missing, malformed, invalid, expired, or unusable bearer token. |
+| `503` | Auth service/network failure while validating the token; not an authorization decision. |
+
+## 2. Endpoints
+
+| Method | Path | Success | Notes |
+|---|---|---|---|
+| `POST` | `/` | `200 ExpenseRead` | Create in the group from the request. Actor must be a member. |
+| `GET` | `/{expense_id}` | `200 ExpenseRead` | Actor must be a member of the stored expense group. |
+| `PUT` | `/{expense_id}` | `200 ExpenseRead` | Full replacement of mutable fields; actor must be the creator and a current member. |
+| `DELETE` | `/{expense_id}` | `204` | No response body. Same creator/member checks as `PUT`. |
+
+`expense_id` is a UUID path parameter. A malformed UUID is rejected by route validation
+(`422`). A missing expense and an expense in a group the caller cannot access both return
+the same generic `404 {"detail":"Expense not found"}`.
+
+## 3. Request DTOs
+
+### `ExpenseSplitCreate`
+
+| Field | Type | Rules |
+|---|---|---|
+| `user_id` | UUID string | Must be a current member of `group_id`. |
+| `amount` | decimal string | Positive, at most 2 decimal places, `0.01`–`9999999999.99`. |
+
+### `ReceiptItemCreate`
+
+| Field | Type | Rules |
+|---|---|---|
+| `name` | string | Non-empty. |
+| `price` | decimal string | Positive, at most 2 decimal places, within range. |
+| `splits` | `ExpenseSplitCreate[]` | Non-empty; unique `user_id`; sum must equal `price`. |
+
+### `ExpenseCreate` (POST and PUT body)
+
+| Field | Type | Rules |
+|---|---|---|
+| `payer_id` | UUID string | Required; independent of creator; must be a group member. |
+| `group_id` | UUID string | Required on create. On PUT it must equal the stored group; reassignment is `403`. |
+| `amount` | decimal string | Positive, at most 2 decimal places, `0.01`–`9999999999.99`. |
+| `description` | string | Non-empty. |
+| `category` | enum string | One of `general`, `fd`, `transport`, `shopping`, `entertainment`. |
+| `splits` | `ExpenseSplitCreate[]` | Non-empty; unique `user_id`; sum must equal `amount`. Canonical allocation. |
+| `items` | `ReceiptItemCreate[] \| null` | Optional. Each item must reconcile exactly; see §5. |
+| `receipt_image_url` | string \| null | Optional. |
+| `created_by` | **forbidden** | Server-owned. Sending it makes the body invalid (`422`). |
+
+Example:
+
+```json
+{
+  "payer_id": "11111111-1111-4111-8111-111111111111",
+  "group_id": "44444444-4444-4444-8444-444444444444",
+  "amount": "12.34",
+  "description": "shared taxi",
+  "category": "transport",
+  "splits": [
+    { "user_id": "22222222-2222-4222-8222-222222222222", "amount": "5.00" },
+    { "user_id": "33333333-3333-4333-8333-333333333333", "amount": "7.34" }
+  ],
+  "items": [
+    {
+      "name": "taxi",
+      "price": "12.34",
+      "splits": [
+        { "user_id": "22222222-2222-4222-8222-222222222222", "amount": "5.00" },
+        { "user_id": "33333333-3333-4333-8333-333333333333", "amount": "7.34" }
+      ]
+    }
+  ],
+  "receipt_image_url": null
+}
+```
+
+## 4. Response DTOs
+
+Pydantic v2 serializes every monetary `Decimal` as a **JSON string**. Do not parse these
+values into JavaScript `number` and then perform arithmetic on them.
+
+### `ExpenseSplitRead`
+
+```json
+{
+  "id": "uuid",
+  "expense_id": "uuid",
+  "receipt_item_id": "uuid | null",
+  "user_id": "uuid",
+  "amount": "5.00",
+  "created_at": "ISO-8601 datetime"
+}
+```
+
+`receipt_item_id: null` means a canonical top-level split; otherwise it is an item split
+attached to `receipt_item.id`.
+
+### `ReceiptItemRead`
+
+```json
+{
+  "id": "uuid",
+  "expense_id": "uuid",
+  "name": "string",
+  "price": "12.34",
+  "created_at": "ISO-8601 datetime",
+  "splits": ["ExpenseSplitRead"]
+}
+```
+
+### `ExpenseRead`
+
+```json
+{
+  "id": "uuid",
+  "payer_id": "uuid",
+  "group_id": "uuid",
+  "created_by": "uuid | null",
+  "receipt_image_url": "string | null",
+  "amount": "12.34",
+  "description": "string",
+  "category": "transport",
+  "created_at": "ISO-8601 datetime",
+  "splits": ["ExpenseSplitRead"],
+  "items": ["ReceiptItemRead"]
+}
+```
+
+`created_by: null` represents a legacy expense with unknown ownership. It is readable
+through `GET` but immutable through `PUT`/`DELETE`.
+
+## 5. Decimal transport and canonical splits
+
+- Wire format for money is a decimal string with exactly two fractional digits; e.g.
+  `"12.34"`, not `12.34`, and never a binary-float computation result.
+- Backend validation rejects booleans, `NaN`, infinity, negative values, zero values for
+  monetary fields, sub-cent precision, and values above `9999999999.99`. Very large
+  exponent forms such as `1e26` are rejected as `422`, not a `500`.
+- Persistent storage is `NUMERIC(12,2)` after prepared migration `002`; all accounting
+  arithmetic uses `Decimal`, quantized with `ROUND_HALF_UP` to cents.
+- **Top-level `splits` are canonical.** Accounting applies them exactly once. Item splits
+  are detail/display allocations and must aggregate, per user, exactly to those top-level
+  shares. The service does not apply both sets.
+- `payer_id` need not appear in `splits`; the payer is credited the full amount and each
+  allocated participant is debited. Balance deltas always sum to zero.
+- Duplicate users are rejected in both top-level and item splits. Legacy expenses without
+  top-level splits fail closed on update/delete rather than guessing an allocation.
+
+### Frontend integer-cent strategy (recommended, not yet implemented)
+
+1. Parse transport strings into integer cents (`BigInt` or a checked integer), e.g.
+   `"12.34"` → `1234n`. Never use `Number(value) * 100`.
+2. Do all allocation/sum/check work in integer cents; convert back with an explicit
+   formatter (`cents / 100n`, sign, zero padding) when sending a request or showing a value.
+3. Treat `frontend/src/types/database.ts` `number` fields as Supabase row transport only.
+   They are not the FastAPI DTO types and must not be used for money arithmetic.
+4. Use `getAuthHeaders(true)` for `POST`/`PUT` and `getAuthHeaders()` for `DELETE`.
+   On `DELETE 204`, do not call `response.json()`.
+5. Handle `401` (re-auth), `403` (membership/owner/participant), generic `404`, `409`
+   (paid-debt conflict), and `422` (validation detail) explicitly.
+
+## 6. Error semantics
+
+All error bodies use FastAPI's `{"detail": ...}` shape. A `422` from Pydantic may contain
+an array of validation issues; a `422` from an accounting/money service contains a string.
+
+| Status | Detail / trigger | Client action |
+|---|---|---|
+| `401` | Missing/invalid bearer credentials. | Refresh or re-authenticate; do not retry with the same token. |
+| `403` | `Not authorized for this group` (actor not a member). | Do not submit; user lacks access. |
+| `403` | `Expense participant is not a member of this group` (`payer_id` or any split user). | Correct participant IDs. |
+| `403` | `Only the expense creator may modify this expense` (non-creator or legacy `created_by IS NULL`). | Read-only for that expense. |
+| `403` | `Cross-group expense reassignment is not allowed` (PUT body `group_id` differs from stored). | Keep the original group. |
+| `404` | `Expense not found` for missing ID **or** inaccessible group. | Treat both as not visible; do not disclose existence. |
+| `409` | Debt balance invariant failure during refresh. Legacy paid debt history does not block a current obligation after migration `007`. | Do not retry unchanged; the whole mutation was rolled back. Review the group's balance ledger first. |
+| `422` | Schema/service validation: bad UUID, missing fields, extra `created_by`, bad enum, duplicate/invalid splits, unequal item/top-level allocations, invalid or overflowing money, cumulative balance overflow. | Fix the request; no financial write is committed. |
+| `503` | Auth service unavailable during token validation. | Retry later; not an authorization failure. |
+
+`DELETE` success is exactly `204` with an empty body. All other successful responses are
+`200` with an `ExpenseRead` JSON object.
+
+## 7. Direct Supabase access is outside this contract
+
+`frontend/src/services/expense.ts`, `group.ts`, `balance.ts`, and `debt.ts` currently read
+financial rows directly through PostgREST. Those reads are **not** protected by these
+FastAPI guards. Before client release, deployed RLS and grants must be verified for
+`expense`, `expense_split`, `receipt_item`, `user_group`, `debt`, and `group`; direct
+writes must be revoked so `created_by` and balances cannot be assigned by a client. The
+prepared proposal is `supabase/sql/004_expense_rls_grants_proposal.sql`. It has not been
+applied to any remote database.

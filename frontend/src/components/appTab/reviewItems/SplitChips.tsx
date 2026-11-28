@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, Text, StyleSheet, Image, ScrollView } from 'react-native';
 import { Colors } from '@/constants/colors';
+import { formatCents } from '@/services/money';
 
-export type SplitChip = { id: string; name: string; amount: number; isMe?: boolean };
+export type SplitChip = { id: string; name: string; amountCents: number; isMe?: boolean };
 
 export default function SplitChips({ chips }: { chips: SplitChip[] }) {
   return (
@@ -17,7 +18,7 @@ export default function SplitChips({ chips }: { chips: SplitChip[] }) {
                 {c.isMe ? 'ME' : c.name}
               </Text>
             </View>
-            <Text style={styles.amount}>${c.amount.toFixed(2)}</Text>
+            <Text style={styles.amount}>${formatCents(c.amountCents)}</Text>
           </View>
         ))}
       </ScrollView>

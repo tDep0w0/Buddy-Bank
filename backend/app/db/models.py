@@ -2,6 +2,7 @@ from typing import Optional
 import datetime
 import enum
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -297,6 +298,12 @@ t_pg_stat_statements_info = Table(
 )
 
 
+# NOTE: this joined-table mapping intentionally covers auth.users (Users) and
+# public.user (User). SQLAlchemy emits SAWarning about implicitly combining the
+# two created_at columns; investigated in plan/EXPENSE-BACKEND-REPORT.md. Do not
+# change the inheritance mapping without verifying the live database schema.
+# Financial FKs to public.user use ON DELETE RESTRICT to match prepared
+# migration 003; see docs/account-deletion-policy.md for the full policy.
 class User(Users):
     __tablename__ = "user"
     __table_args__ = (
@@ -357,7 +364,9 @@ class User(Users):
     debt_lender: Mapped[list["Debt"]] = relationship(
         "Debt", foreign_keys="[Debt.lender_id]", back_populates="lender"
     )
-    expense: Mapped[list["Expense"]] = relationship("Expense", back_populates="payer")
+    expense: Mapped[list["Expense"]] = relationship(
+        "Expense", foreign_keys="[Expense.payer_id]", back_populates="payer"
+    )
     friend_request_receiver: Mapped[list["FriendRequest"]] = relationship(
         "FriendRequest",
         foreign_keys="[FriendRequest.receiver_id]",
@@ -382,7 +391,7 @@ class Debt(Base):
         ForeignKeyConstraint(
             ["borrower_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="debts_borrower_id_fkey",
         ),
@@ -396,20 +405,31 @@ class Debt(Base):
         ForeignKeyConstraint(
             ["lender_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="debts_lender_id_fkey",
         ),
-        PrimaryKeyConstraint("group_id", "lender_id", "borrower_id", name="debt_pkey"),
+        PrimaryKeyConstraint("id", name="debt_id_pkey"),
+        Index(
+            "debt_current_obligation_key",
+            "group_id",
+            "lender_id",
+            "borrower_id",
+            unique=True,
+            postgresql_where=text("is_paid = false"),
+        ),
     )
 
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
-    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    lender_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    amount: Mapped[float] = mapped_column(Double(53), nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    lender_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     is_paid: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -420,8 +440,9 @@ class Debt(Base):
         group_id: uuid.UUID | str,
         lender_id: uuid.UUID | str,
         borrower_id: uuid.UUID | str,
-        amount: float,
+        amount: Decimal,
         is_paid: bool = False,
+        id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
         self.group_id = (
@@ -437,6 +458,8 @@ class Debt(Base):
         )
         self.amount = amount
         self.is_paid = is_paid
+        if id is not None:
+            self.id = id if isinstance(id, uuid.UUID) else uuid.UUID(id)
         if created_at is not None:
             self.created_at = created_at
 
@@ -446,6 +469,34 @@ class Debt(Base):
     group: Mapped["Group"] = relationship("Group", back_populates="debt")
     lender: Mapped["User"] = relationship(
         "User", foreign_keys=[lender_id], back_populates="debt_lender"
+    )
+
+
+class Settlement(Base):
+    __tablename__ = "settlement"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="settlement_positive_amount_check"),
+        CheckConstraint("borrower_id <> lender_id", name="settlement_distinct_members_check"),
+        UniqueConstraint("group_id", "idempotency_key", name="settlement_idempotency_key"),
+        ForeignKeyConstraint(["group_id"], ["group.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["borrower_id"], ["user.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["lender_id"], ["user.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["recorded_by"], ["user.id"], ondelete="RESTRICT"),
+        PrimaryKeyConstraint("id", name="settlement_pkey"),
+        Index("settlement_group_created_idx", "group_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    lender_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    recorded_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(True), nullable=False, server_default=text("now()")
     )
 
 
@@ -462,11 +513,19 @@ class Expense(Base):
         ForeignKeyConstraint(
             ["payer_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="expenses_payer_id_fkey",
         ),
+        ForeignKeyConstraint(
+            ["created_by"],
+            ["user.id"],
+            ondelete="SET NULL",
+            onupdate="CASCADE",
+            name="expenses_created_by_fkey",
+        ),
         PrimaryKeyConstraint("id", name="expenses_pkey"),
+        Index("expense_created_by_idx", "created_by"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -477,7 +536,8 @@ class Expense(Base):
     )
     group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     payer_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    amount: Mapped[float] = mapped_column(Double(53), nullable=False)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     category: Mapped[ExpenseCategory] = mapped_column(
         Enum(
             ExpenseCategory,
@@ -495,10 +555,11 @@ class Expense(Base):
         *,
         group_id: uuid.UUID | str,
         payer_id: uuid.UUID | str,
-        amount: float,
+        amount: Decimal,
         category: ExpenseCategory | str = ExpenseCategory.GENERAL,
         description: Optional[str] = None,
         receipt_image_url: Optional[str] = None,
+        created_by: Optional[uuid.UUID | str] = None,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
@@ -516,6 +577,11 @@ class Expense(Base):
         )
         self.description = description
         self.receipt_image_url = receipt_image_url
+        self.created_by = (
+            created_by
+            if created_by is None or isinstance(created_by, uuid.UUID)
+            else uuid.UUID(created_by)
+        )
 
         if id is not None:
             self.id = id if isinstance(id, uuid.UUID) else uuid.UUID(id)
@@ -523,7 +589,9 @@ class Expense(Base):
             self.created_at = created_at
 
     group: Mapped["Group"] = relationship("Group", back_populates="expense")
-    payer: Mapped["User"] = relationship("User", back_populates="expense")
+    payer: Mapped["User"] = relationship(
+        "User", foreign_keys="[Expense.payer_id]", back_populates="expense"
+    )
     receipt_item: Mapped[list["ReceiptItem"]] = relationship(
         "ReceiptItem", back_populates="expense"
     )
@@ -619,7 +687,7 @@ class UserGroup(Base):
         ForeignKeyConstraint(
             ["user_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="user_group_user_id_fkey",
         ),
@@ -628,11 +696,15 @@ class UserGroup(Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     group_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    balance: Mapped[float] = mapped_column(
-        Double(53), nullable=False, server_default=text("'0'::double precision")
+    balance: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2, asdecimal=True),
+        nullable=False,
+        server_default=text("'0.00'::numeric(12,2)"),
     )
-    expense: Mapped[float] = mapped_column(
-        Double(53), nullable=False, server_default=text("'0'::double precision")
+    expense: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2, asdecimal=True),
+        nullable=False,
+        server_default=text("'0.00'::numeric(12,2)"),
     )
 
     def __init__(
@@ -640,8 +712,8 @@ class UserGroup(Base):
         *,
         user_id: uuid.UUID | str,
         group_id: uuid.UUID | str,
-        balance: float = 0.0,
-        expense: float = 0.0,
+        balance: Decimal = Decimal("0.00"),
+        expense: Decimal = Decimal("0.00"),
     ) -> None:
         self.user_id = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(user_id)
         self.group_id = (
@@ -674,7 +746,7 @@ class ReceiptItem(Base):
         Uuid, nullable=False, server_default=text("gen_random_uuid()")
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    price: Mapped[float] = mapped_column(Double(53), nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
@@ -684,7 +756,7 @@ class ReceiptItem(Base):
         *,
         expense_id: uuid.UUID | str,
         name: str,
-        price: float,
+        price: Decimal,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
@@ -724,7 +796,7 @@ class ExpenseSplit(Base):
         ForeignKeyConstraint(
             ["user_id"],
             ["user.id"],
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
             onupdate="CASCADE",
             name="expense_splits_user_id_fkey",
         ),
@@ -733,7 +805,7 @@ class ExpenseSplit(Base):
 
     expense_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    amount: Mapped[float] = mapped_column(Double(53), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
@@ -747,7 +819,7 @@ class ExpenseSplit(Base):
         *,
         expense_id: uuid.UUID | str,
         user_id: uuid.UUID | str,
-        amount: float,
+        amount: Decimal,
         receipt_item_id: Optional[uuid.UUID | str] = None,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,

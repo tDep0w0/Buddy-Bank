@@ -1,24 +1,15 @@
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends
+from starlette.concurrency import run_in_threadpool
+
+from app.api.deps import AuthenticatedUser, get_current_user
 from app.services.ai_service import analyze_receipt
-from app.core.config import supabase
 
 router = APIRouter(tags=["receipts"])
 
 
 @router.post("/")
-async def get_receipt_analysis(image_url: str):
-    # # Extract token
-    # if not authorization.startswith("Bearer "):
-    #     raise HTTPException(status_code=401, detail="Invalid Authorization header")
-
-    # jwt = authorization.replace("Bearer ", "")
-
-    # # Verify JWT with Supabase
-    # try:
-    #     user_response = supabase.auth.get_user(jwt)
-    #     user = user_response.user
-    # except Exception:
-    #     raise HTTPException(status_code=401, detail="Invalid or expired token")
-
-    # Token is valid → proceed
-    return analyze_receipt(image_url)
+async def get_receipt_analysis(
+    image_url: str,
+    _current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    return await run_in_threadpool(analyze_receipt, image_url)

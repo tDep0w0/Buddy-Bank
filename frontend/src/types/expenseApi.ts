@@ -1,0 +1,46 @@
+export type ExpenseSplitCreateDto = { user_id: string; amount: string };
+export type ReceiptItemCreateDto = {
+  name: string;
+  price: string;
+  splits: ExpenseSplitCreateDto[];
+};
+export type ExpenseCreateDto = {
+  payer_id: string;
+  group_id: string;
+  receipt_image_url?: string | null;
+  amount: string;
+  description: string;
+  category: "general" | "fd" | "transport" | "shopping" | "entertainment";
+  items?: ReceiptItemCreateDto[] | null;
+  splits: ExpenseSplitCreateDto[];
+};
+
+export type ExpenseSplitReadDto = {
+  id: string;
+  expense_id: string;
+  receipt_item_id: string | null;
+  user_id: string;
+  amount: string;
+  created_at: string;
+};
+export type ReceiptItemReadDto = {
+  id: string;
+  expense_id: string;
+  name: string;
+  price: string;
+  created_at: string;
+  splits: ExpenseSplitReadDto[];
+};
+export type ExpenseReadDto = {
+  id: string;
+  payer_id: string;
+  group_id: string;
+  created_by: string | null;
+  receipt_image_url: string | null;
+  amount: string;
+  description: string;
+  category: ExpenseCreateDto["category"];
+  created_at: string;
+  splits: ExpenseSplitReadDto[];
+  items: ReceiptItemReadDto[];
+};

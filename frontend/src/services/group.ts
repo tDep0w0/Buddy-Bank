@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { parseStoredMoneyToCents } from "./money";
 
 export async function getGroups(userId: string, query: string = "") {
   const { data, error } = await supabase
@@ -74,19 +75,33 @@ export async function getGroupInfo(groupId: string, userId: string) {
   if (totalExpenseResult.error) throw totalExpenseResult.error;
   if (expenseResult.error) throw expenseResult.error;
 
-  const userExpense = userExpenseResult.data[0]?.expense || 0;
-  const totalExpense = totalExpenseResult.data.reduce(
-    (sum, row) => sum + (row.expense || 0),
+  const userExpenseCents = parseStoredMoneyToCents(String(userExpenseResult.data[0]?.expense ?? 0));
+  const totalExpenseCents = totalExpenseResult.data.reduce(
+    (sum, row) => sum + parseStoredMoneyToCents(String(row.expense ?? 0)),
     0,
   );
   const expenses = expenseResult.data;
 
   return {
     group: groupResult.data,
-    userExpense,
-    totalExpense,
+    userExpenseCents,
+    totalExpenseCents,
     expenses,
   };
+}
+
+export async function getGroupMembers(groupId: string) {
+  const { data, error } = await supabase
+    .from("user_group")
+    .select("user_id, user:user (id, username, realname, image_url)")
+    .eq("group_id", groupId)
+    .order("user_id");
+  if (error) throw error;
+  return (data ?? []).map((row) => ({
+    id: row.user_id,
+    name: row.user?.realname?.trim() || row.user?.username || "Group member",
+    avatar: row.user?.image_url ?? undefined,
+  }));
 }
 
 export async function postGroup(

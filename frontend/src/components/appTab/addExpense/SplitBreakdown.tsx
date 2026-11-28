@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/constants/colors';
@@ -9,25 +9,26 @@ export type Participant = {
   name: string;
   avatar?: string;
   included: boolean;
-  amount: number;
+  amountText: string;
 };
 
 type SplitRowProps = {
   item: Participant;
   onToggle: (id: string) => void;
-  onChangeAmount: (id: string, amount: number) => void;
+  onChangeAmount: (id: string, amount: string) => void;
+  editableAmount: boolean;
+  selectionEnabled: boolean;
 };
 
-const SplitRow: React.FC<SplitRowProps> = ({ item, onToggle, onChangeAmount }) => {
+const SplitRow: React.FC<SplitRowProps> = ({ item, onToggle, onChangeAmount, editableAmount, selectionEnabled }) => {
   const rowBg = Colors.surface;
   const rowBorder = Colors.border;
   const pillBg = 'rgba(255,255,255,0.05)';
 
-  const [text, setText] = useState(item.amount.toString());
 
   return (
     <View style={[styles.row, { backgroundColor: rowBg, borderColor: rowBorder }]}>
-      <Pressable onPress={() => onToggle(item.id)} style={styles.radioWrap}>
+      <Pressable disabled={!selectionEnabled} onPress={() => onToggle(item.id)} style={styles.radioWrap}>
         <Ionicons
           name={item.included ? 'radio-button-on' : 'radio-button-off'}
           size={24}
@@ -44,25 +45,15 @@ const SplitRow: React.FC<SplitRowProps> = ({ item, onToggle, onChangeAmount }) =
       <View style={[styles.amountBox, { backgroundColor: pillBg, borderColor: rowBorder }]}>
         <Text style={styles.currency}>$</Text>
         <TextInput
-          value={text}
+          value={item.amountText}
           placeholder='0.00'
           onChangeText={(t) => {
             const normalized = t.replace(',', '.');
-            setText(normalized);
-            const n = Number(normalized);
-            onChangeAmount(item.id, Number.isNaN(n) ? 0.00 : n);
+            onChangeAmount(item.id, normalized);
           }}
-          onBlur={() => {
-            const n = Number(text.replace(',', '.'));
-            if (!Number.isNaN(n)) {
-              setText(n.toFixed(2));
-              onChangeAmount(item.id, n);
-            } else {
-              setText('');
-              onChangeAmount(item.id, 0.00);
-            }
-          }}
+          onBlur={() => onChangeAmount(item.id, item.amountText.trim())}
           keyboardType="decimal-pad"
+          editable={editableAmount && item.included}
           style={styles.amountInput}
         />
       </View>
@@ -73,15 +64,17 @@ const SplitRow: React.FC<SplitRowProps> = ({ item, onToggle, onChangeAmount }) =
 type Props = {
   participants: Participant[];
   onToggle: (id: string) => void;
-  onChangeAmount: (id: string, amount: number) => void;
+  onChangeAmount: (id: string, amount: string) => void;
+  editableAmount?: boolean;
+  selectionEnabled?: boolean;
 };
 
-export const SplitBreakdown: React.FC<Props> = ({ participants, onToggle, onChangeAmount }) => {
+export const SplitBreakdown: React.FC<Props> = ({ participants, onToggle, onChangeAmount, editableAmount = true, selectionEnabled = true }) => {
   return (
     <View style={{ gap: 12 }}>
       <Text style={styles.title}>Split Breakdown</Text>
       {participants.map((p) => (
-        <SplitRow key={p.id} item={p} onToggle={onToggle} onChangeAmount={onChangeAmount} />
+        <SplitRow key={p.id} item={p} onToggle={onToggle} onChangeAmount={onChangeAmount} editableAmount={editableAmount} selectionEnabled={selectionEnabled} />
       ))}
     </View>
   );
