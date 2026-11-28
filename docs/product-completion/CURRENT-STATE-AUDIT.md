@@ -25,3 +25,4 @@ Read-only PostgreSQL transaction queried `information_schema.columns`, `to_regcl
 | `npm ci` from `frontend` | 1015 packages installed; deprecated dependencies noted; 45 advisories reported (34 moderate, 11 high); no fixes attempted |
 | `npm run lint`, `npm run typecheck`, `npm test` | 0 lint errors / 7 warnings; typecheck passes; 36 tests in 5 files pass |
 | `npx expo install --check`, `npx --yes expo-doctor` | Dependencies up to date; 18/18 checks |
+| `npx expo export --platform ios --output-dir "$(mktemp -d)/buddy-bank-ios-baseline"` | iOS export succeeded (1333 modules); not runtime E2E |

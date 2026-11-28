@@ -8,18 +8,18 @@ Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCK
 
 | ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| A01 | Expense edit | A05 A08 A10 A11 | NOT STARTED | Owner/manual/itemized/settled/concurrent PUT and hydrated cancel; old contribution reversed exactly | — |
+| A01 | Expense edit | A05 A08 A10 A11 | TESTED | Owner/manual/itemized/settled/concurrent PUT and hydrated cancel; old contribution reversed exactly | PostgreSQL edit races, exact item shares, receipt retention/removal and post-settlement invariants; mobile write flow not verified |
 | A02 | Group edit | T01 | NOT STARTED | Authorized settings/add-only and history regression; no member removal | — |
-| A03 | Friend balances | F02 | NOT STARTED | Across shared groups actual gross directed debt, no fabricated net settlement | — |
-| A04 | Remove receipt sample fallback | A08 | NOT STARTED | Retry, choose another image, manual and manual-item paths; no sample save | — |
-| A05 | Owner actions | T01 | NOT STARTED | Owner-only UI and API; unknown creator immutable | — |
-| A06 | Group search | — | NOT STARTED | Case-insensitive partial/empty/no-match, null relations and stale requests | — |
+| A03 | Friend balances | Current debt projection; F02 extends it | TESTED | Across shared groups actual gross directed debt, no fabricated net settlement | PostgreSQL excludes paid, non-friend and non-shared group debt; cent-exact DTO |
+| A04 | Remove receipt sample fallback | A08 | IMPLEMENTED | Retry, choose another image, manual and manual-item paths; no sample save | Removed sample route; tests cover draft logic, not interactive fallback |
+| A05 | Owner actions | T01 | TESTED | Owner-only UI and API; unknown creator immutable | Ownership predicate and non-owner/legacy route regression; hosted RLS rollout pending |
+| A06 | Group search | — | TESTED | Case-insensitive partial/empty/no-match, null relations and stale requests | Mocked PostgREST builder and latest-request tests; live UI not verified |
 | A07 | Occurrence date | T01 D02 | NOT STARTED | Date round trip without timezone shift; legacy dates NULL; sort/filter | — |
-| A08 | Receipt draft isolation | I10 | NOT STARTED | Route/account/group/mode/expense separation; cancel/commit cleanup and stale scan events | — |
-| A09 | Auth redirects and Google OAuth | I10 | NOT STARTED | Runtime-specific callback, PKCE, cancellation, reset and actual provider verification | — |
-| A10 | Form preservation | A08 | NOT STARTED | Refocus keeps entered money, draft and selections, with explicit membership handling | — |
-| A11 | Expense idempotency | T01 | NOT STARTED | Same-key replay, payload conflict, parallel retry/rollback and stale update check | — |
-| A12 | Username uniqueness | T01 | NOT STARTED | Database uniqueness, concurrent bootstrap, explicit conflict and length checks | — |
+| A08 | Receipt draft isolation | I10 | TESTED | Route/account/group/mode/expense separation; cancel/commit cleanup and stale scan events | Store and signing authorization tests; no real account-switch E2E |
+| A09 | Auth redirects and Google OAuth | I10 | BLOCKED | Runtime-specific callback, PKCE, cancellation, reset and actual provider verification | Runtime flow implementation remains pending; provider E2E requires approved disposable Supabase and callback configuration |
+| A10 | Form preservation | A08 A07 | IN PROGRESS | Refocus keeps entered money, draft and selections, with explicit membership handling | Existing values and custom selections preserved in tests, date integration and mobile acceptance pending |
+| A11 | Expense idempotency | T01 | TESTED | Same-key replay, payload conflict, parallel retry/rollback and stale update check | Migration 009 PostgreSQL replay and rollback; in-memory client recovery; bounded POST deadline |
+| A12 | Username uniqueness | T01 | TESTED | Database uniqueness, concurrent bootstrap, explicit conflict and length checks | Hosted unique index confirmed read-only; PostgreSQL competing claims, existing edit, generated collision and length cases |
 
 ## Phase 8
 
@@ -57,7 +57,7 @@ Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCK
 | D07 | Select all per item | A08 | NOT STARTED | Toggle valid participants and reject unallocated lines | — |
 | D08 | Batch assignment | D07 | NOT STARTED | Assign selected lines without changing unrelated lines | — |
 | D09 | Image preparation | T08 | NOT STARTED | Size/type/preview/crop/rotation as platform supports | — |
-| D10 | Manual itemized | A04 A08 | NOT STARTED | Create/edit/delete/allocate without AI or image | — |
+| D10 | Manual itemized | A04 A08 | IMPLEMENTED | Create/edit/delete/allocate without AI or image | Shared receipt editor available without image; mobile acceptance pending |
 | D11 | Retry and cancel | A08 T05 | NOT STARTED | Cancellation/timeout/retry, prior draft survives, ignore stale results | — |
 | D12 | Advanced item splitting | C02 D05 | NOT STARTED | 3 drinks $18 → $12/$6, exact per-item allocations | — |
 
@@ -140,8 +140,8 @@ Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCK
 | T08 | File validation | T01 | NOT STARTED | Type/bytes/size checks for avatar/group/receipt paths | — |
 | T09 | Async backend performance | T04 | NOT STARTED | Avoid blocking I/O in async routes; preserve failure isolation | — |
 | T10 | Pagination | T04 | NOT STARTED | Stable pagination across five collections; total projections independent | — |
-| T11 | Frontend regression | A01 A08 F01 | NOT STARTED | Form, split, receipt, auth, errors, permissions and retries | — |
-| T12 | Concurrent finance | A11 B04 C11 F06 | NOT STARTED | Parallel mutations preserve accounting, locks and state | — |
+| T11 | Frontend regression | A01 A08 F01 | IN PROGRESS | Form, split, receipt, auth, errors, permissions and retries | Added scoping, ownership, hydration, search and request contract coverage |
+| T12 | Concurrent finance | A11 B04 C11 F06 | IN PROGRESS | Parallel mutations preserve accounting, locks and state | Creation replay and stale owner edits tested; remaining mutation types pending |
 | T13 | Dependency security | — | NOT STARTED | Advisory review and compatible fixes without forced SDK upgrade | — |
 | T14 | Documentation | T01 T03 | NOT STARTED | Accurate architecture/setup/migration/tests/LAN/callback instructions | — |
 | T15 | Resettable demo | T01 | NOT STARTED | Disposable-only seeded users/receipts/finance, gated reset | — |

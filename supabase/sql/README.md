@@ -35,6 +35,7 @@ Live read-only state (no writes were performed):
 | `006_private_receipt_storage.sql` | Private receipts bucket and scoped object paths/policies |
 | `007_settlements.sql` | Settlement history, independent debt-row ID and partial unique key for current unpaid obligations |
 | `008_account_deletion.sql` | Not prepared: account retention/pseudonymous identity needs owner approval first |
+| `009_expense_create_requests.sql` | Phase 7: backend-only request keys and original response snapshots for replay-safe expense creation |
 
 Scripts are idempotent where practical (`CREATE OR REPLACE`,
 `DROP POLICY IF EXISTS`, guarded DO blocks). Never put secrets in these files.
@@ -86,8 +87,14 @@ float-writing app instances before step 5 and deploy the Decimal backend with it
    table. Legacy paid rows stay in `debt` and are **not** backfilled into
    `settlement`. The historical paid `70.00` row is preserved as-is.
 10. **Regenerate `frontend/src/types/database.ts`** from the migrated live
-    database. TypeScript `number` is transport/display only; never use it for
-    money arithmetic.
+     database. TypeScript `number` is transport/display only; never use it for
+     money arithmetic.
+
+On the product-completion branch, include `009` before deploying the keyed
+expense client, after `001`–`007` and their review gates (008 is unimplemented).
+Apply it once with the approved direct database role in an isolated rehearsal
+first. See the [product migration plan](../../docs/product-completion/DATABASE-MIGRATION-PLAN.md)
+for grants and replay-safe recovery; do not drop successful request records once writes are served.
 
 ## Disposable-database rehearsal evidence
 

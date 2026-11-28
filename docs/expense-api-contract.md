@@ -238,3 +238,8 @@ allocations, balances and debt rows; it does not apply the historical paid `70.0
 or create settlement events. The complete prepared order is `001`–`007`, with
 `007_settlements.sql` supplied by Codex for the Phase 5 settlement decision. No script
 has been applied to live Supabase.
+## Phase 7 API additions
+
+- `POST /api/expenses/` accepts `Idempotency-Key: <UUID>`. After migration 009, the same actor/key with the same validated body returns the original response; a different body returns `409`. Existing unkeyed calls are not replay-safe. Replays require current group membership.
+- `ExpenseRead.revision` is an opaque server-issued snapshot revision. Pass `If-Match: "<revision>"` on PUT to reject a stale edit with `412`. Omission of the header retains legacy serial write behavior.
+- On PUT, omit `receipt_image_url` to keep the attached path, pass `null` to detach it, or pass a different private path to replace it. New attachments require object ownership and matching image data. A retained attachment is not reprocessed by AI. Existing itemized edits using `If-Match` must keep item allocations rather than replace them with a manual split.
