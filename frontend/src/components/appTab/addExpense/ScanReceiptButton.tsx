@@ -9,73 +9,41 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import ImagePickerModal from "../PhotoPickerModal";
-import { useRouter } from "expo-router";
 
 interface ScanReceiptButtonProps {
-  receiptUrl?: string;
   onChangeReceipt: (localUri: string) => void;
   loading?: boolean;
-
-  amount?: number | string | null;
-  desc?: string;
-  date?: Date;
-  paidById?: string;
+  disabled?: boolean;
+  replacing?: boolean;
 }
 
 export default function ScanReceiptButton({
-  receiptUrl,
   onChangeReceipt,
   loading = false,
-  amount,
-  desc,
-  date,
-  paidById,
+  disabled = false,
+  replacing = false,
 }: ScanReceiptButtonProps) {
   const [modalVisible, setModalVisible] = useState(false);
-  const router = useRouter();
-
-  const hasImage = !!receiptUrl && !loading;
-  const buttonLabel = loading
-    ? "Analyzing..."
-    : hasImage
-      ? "View Item"
-      : "Scan Receipt";
-
-  const handlePress = () => {
-    if (loading) return;
-
-    if (!hasImage) {
-      setModalVisible(true);
-      return;
-    }
-
-    // reviewStore is already populated by parent – just navigate
-    router.push({
-      pathname: "/otherTab/review-item",
-      params: {
-        amount: String(amount ?? 0),
-        desc: desc ?? "",
-        date: (date ?? new Date()).toISOString(),
-        paidById: paidById ?? "",
-      },
-    });
-  };
+  const blocked = loading || disabled;
+  const buttonLabel = loading ? "Analyzing…" : replacing ? "Scan Another Photo" : "Scan Receipt";
 
   return (
     <View>
       <Pressable
-        onPress={handlePress}
+        accessibilityRole="button"
+        disabled={blocked}
+        onPress={() => setModalVisible(true)}
         style={({ pressed }) => [
           styles.btn,
-          loading && styles.btnDisabled,
-          { opacity: pressed && !loading ? 0.9 : 1 },
+          blocked && styles.btnDisabled,
+          pressed && !blocked && { opacity: 0.9 },
         ]}
       >
         {loading ? (
           <ActivityIndicator size="small" color={Colors.background} />
         ) : (
           <Ionicons
-            name={hasImage ? "eye-outline" : "scan-outline"}
+            name="scan-outline"
             size={20}
             color={Colors.background}
           />
@@ -104,7 +72,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexDirection: "row",
     paddingVertical: 18,
-    paddingHorizontal: 120,
+    paddingHorizontal: 16,
     borderRadius: 12,
   },
   btnDisabled: {

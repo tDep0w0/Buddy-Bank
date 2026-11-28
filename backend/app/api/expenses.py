@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AuthenticatedUser, get_current_user
@@ -14,6 +14,7 @@ from app.schemas.expense import ExpenseCreate, ExpenseRead
 from app.services.accounting import ExpenseValidationError
 from app.services.debt import DebtBalanceInvariantError
 from app.services.money import MonetaryValueError
+from app.services.expense_requests import ExpenseRequestConflict, load_replay, payload_hash, save_replay
 from app.services.expense import (
     add_expense,
     delete_expense,
@@ -52,14 +53,25 @@ def _debt_conflict(exc: DebtBalanceInvariantError) -> HTTPException:
 async def create_expense(
     current_user: AuthenticatedUser = Depends(get_current_user),
     expense: ExpenseCreate = Body(...),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    idempotency_key: uuid.UUID | None = Header(None),
 ):
     member_ids = await require_create_membership(
         db, current_user.id, expense.group_id
     )
-    validate_participants(expense, member_ids)
     try:
-        return await add_expense(expense, current_user.id, db)
+        digest = payload_hash(expense) if idempotency_key is not None else None
+        if idempotency_key is not None and digest is not None:
+            replay = await load_replay(db, current_user.id, idempotency_key, digest)
+            if replay is not None:
+                return replay
+        validate_participants(expense, member_ids)
+        result = await add_expense(expense, current_user.id, db)
+        if idempotency_key is not None and digest is not None:
+            await save_replay(db, current_user.id, idempotency_key, digest, result)
+        return result
+    except ExpenseRequestConflict as exc:
+        raise HTTPException(status_code=409, detail="This submission key was already used for a different expense request.") from exc
     except ExpenseValidationError as exc:
         raise _invalid_request(exc) from exc
     except DebtBalanceInvariantError as exc:

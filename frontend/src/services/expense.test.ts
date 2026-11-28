@@ -18,10 +18,12 @@ describe("expense API client", () => {
   it("sends bearer auth and explicit decimal DTOs without creator input", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "e1" }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await postExpense(payload);
+    await postExpense(payload, "request-key", "user-a");
     const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0];
     expect(url).toBe("http://test.local/api/expenses/");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+    expect(init.headers).toMatchObject({ "Idempotency-Key": "request-key" });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(String(init.body))).toEqual(payload);
     expect(JSON.parse(String(init.body))).not.toHaveProperty("created_by");
   });

@@ -273,6 +273,22 @@ def test_signed_url_rejects_unbound_receipt(
     signer_mock.assert_not_called()
 
 
+def test_draft_signed_url_requires_the_authenticated_object_owner(
+    receipts_client, patch_supabase, monkeypatch
+):
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "is_receipt_attached", AsyncMock(return_value=False))
+    signer = Mock(return_value=SIGNED_RECEIPT_URL)
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer)
+    url = f"/api/receipts/signed-url?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}&draft=true"
+
+    assert receipts_client.get(url, headers=AUTH_HEADERS).status_code == 200
+    assert signer.call_args.kwargs.get("owner_id") is not None
+    signer.side_effect = receipts.HTTPException(status_code=403, detail="Another owner")
+    assert receipts_client.get(url, headers=AUTH_HEADERS).status_code == 403
+
+
 def test_receipt_request_rejects_non_member(
     receipts_client, patch_supabase, monkeypatch
 ):

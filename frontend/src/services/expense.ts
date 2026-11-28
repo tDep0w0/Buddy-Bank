@@ -25,8 +25,8 @@ function messageFor(status: number, detail: unknown): string {
   return status === 503 ? "Authentication service is temporarily unavailable." : "Expense request failed. Try again.";
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = await getAuthHeaders(init.body !== undefined);
+async function request<T>(path: string, init: RequestInit = {}, expectedActor?: string): Promise<T> {
+  const headers = await getAuthHeaders(init.body !== undefined, expectedActor);
   if (!headers.Authorization) {
     throw new ExpenseApiError(401, null, messageFor(401, null));
   }
@@ -44,8 +44,15 @@ export function getExpense(expenseId: string): Promise<ExpenseReadDto> {
   return request<ExpenseReadDto>(`/expenses/${encodeURIComponent(expenseId)}`);
 }
 
-export function postExpense(expense: ExpenseCreateDto): Promise<ExpenseReadDto> {
-  return request<ExpenseReadDto>("/expenses/", { method: "POST", body: JSON.stringify(expense) });
+export async function postExpense(expense: ExpenseCreateDto, requestId?: string, actorId?: string): Promise<ExpenseReadDto> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    return await request<ExpenseReadDto>("/expenses/", {
+      method: "POST", body: JSON.stringify(expense), signal: controller.signal,
+      headers: requestId ? { "Idempotency-Key": requestId } : undefined,
+    }, actorId);
+  } finally { clearTimeout(timeout); }
 }
 
 export function updateExpense(expenseId: string, expense: ExpenseCreateDto): Promise<ExpenseReadDto> {

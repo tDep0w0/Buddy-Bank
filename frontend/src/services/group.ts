@@ -2,24 +2,27 @@ import { supabase } from "./supabase";
 import { parseStoredMoneyToCents } from "./money";
 
 export async function getGroups(userId: string, query: string = "") {
-  const { data, error } = await supabase
+  const normalized = query.trim();
+  const request = supabase
     .from("user_group")
     .select(
       `
         balance,
-        group (
+        group!inner (
           id,
           name,
           image_url
         )
       `,
     )
-    .eq("user_id", userId)
-    .ilike("group.name", `%${query}%`);
+    .eq("user_id", userId);
+  const { data, error } = await (normalized
+    ? request.ilike("group.name", `%${normalized}%`)
+    : request);
 
   if (error) throw error;
 
-  return data.map((row) => ({ ...row.group, balance: row.balance }));
+  return data.flatMap(({ group, balance }) => group ? [{ ...group, balance }] : []);
 }
 
 export async function getGroupInfo(groupId: string, userId: string) {

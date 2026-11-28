@@ -1,6 +1,6 @@
 // app/appTab/groupTab/index.tsx
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, TextInput, StyleSheet, ActivityIndicator, Alert } from "react-native";
+import { View, Text, TextInput, StyleSheet, ActivityIndicator, Pressable } from "react-native";
 import { Colors } from "../../../constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -11,6 +11,7 @@ import GroupScreenExpanButton from "@/components/appTab/GroupScreenExpandButton"
 
 import { supabase } from '@/services/supabase';
 import { getGroups } from "@/services/group";
+import { createLatestRequest } from "@/services/latestRequest";
 
 type GroupListItem = {
   id: string;
@@ -24,25 +25,25 @@ type GroupListItem = {
 export default function GroupTab() {
   const [userId, setUserId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState(""); 
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const hasLoadedRef = useRef(false);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
+  const [error, setError] = useState("");
+  const latest = useRef(createLatestRequest()).current;
 
-  // Lấy UID khi mount
   useEffect(() => {
     let mounted = true;
     (async () => {
       const { data, error } = await supabase.auth.getUser();
+      if (!mounted) return;
       if (error) {
-        Alert.alert("Error", error.message);
+        if (!data.user) { router.replace("/authTab/login"); return; }
+        setError("Unable to check your session. Please sign in again.");
         setLoading(false);
         return;
       }
-
-      if (!mounted) return;
 
       const uid = data.user?.id ?? null;
       setUserId(uid);
@@ -57,12 +58,6 @@ export default function GroupTab() {
     };
   }, []);
 
-  // Debounce search input -> query
-  useEffect(() => {
-    const t = setTimeout(() => setQuery(search.trim()), 300);
-    return () => clearTimeout(t);
-  }, [search]);
-
   const mapToUi = useCallback((rows: { id: string; name: string; image_url?: string | null; balance: number }[]): GroupListItem[] => {
     return rows.map((r) => {
       if (r.balance > 0) {
@@ -75,45 +70,38 @@ export default function GroupTab() {
     });
   }, []);
 
-  const fetchGroups = useCallback(async (opts?: { silent?: boolean }) => {
+  const fetchGroups = useCallback(async (pull = false) => {
     if (!userId) return;
+    const isLatest = latest.start();
+    setError("");
+    setLoading(!hasLoadedRef.current && !pull);
+    setUpdating(hasLoadedRef.current && !pull);
+    setRefreshing(pull);
     try {
-      if (opts?.silent) setUpdating(true);
-      else setLoading(true);
-      const rows = await getGroups(userId, query);
-      //Rows have the format: { id, name, image_url, balance }
+      const rows = await getGroups(userId, search);
+      if (!isLatest()) return;
+      hasLoadedRef.current = true;
       setGroups(mapToUi(rows));
-    } catch (e: any) {
-      Alert.alert("Không thể tải nhóm", e?.message ?? "Đã xảy ra lỗi.");
+    } catch {
+      if (isLatest()) setError("Unable to load groups. Check your connection and try again.");
     } finally {
-      if (opts?.silent) setUpdating(false);
-      else setLoading(false);
+      if (isLatest()) {
+        setLoading(false);
+        setUpdating(false);
+        setRefreshing(false);
+      }
     }
-  }, [userId, query, mapToUi]);
+  }, [userId, search, mapToUi, latest]);
 
   // One loader for initial mount, query changes and refocus. Keeping the
   // existing rows visible on silent refreshes avoids the list flicker.
   useFocusEffect(
     useCallback(() => {
       if (!userId) return;
-      fetchGroups({ silent: hasLoadedRef.current });
-      hasLoadedRef.current = true;
-    }, [userId, fetchGroups])
+      const timer = setTimeout(() => void fetchGroups(), search ? 300 : 0);
+      return () => { clearTimeout(timer); latest.invalidate(); };
+    }, [userId, search, fetchGroups, latest])
   );
-
-  // Pull to refresh
-  const onRefresh = useCallback(async () => {
-    if (!userId) return;
-    try {
-      setRefreshing(true);
-      const rows = await getGroups(userId, query);
-      setGroups(mapToUi(rows));
-    } catch (e: any) {
-      Alert.alert("Cannot load group", e?.message ?? "An error has occurred.");
-    } finally {
-      setRefreshing(false);
-    }
-  }, [userId, query, mapToUi]);
 
   return (
     <View style={styles.container}>
@@ -129,7 +117,13 @@ export default function GroupTab() {
           placeholderTextColor={Colors.textGray}
           style={styles.search}
           value={search}
-          onChangeText={setSearch}
+          onChangeText={(text) => {
+            if (text === search) return;
+            latest.invalidate();
+            setSearch(text);
+            setUpdating(hasLoadedRef.current);
+            setRefreshing(false);
+          }}
           returnKeyType="search"
         />
       </View>
@@ -140,10 +134,13 @@ export default function GroupTab() {
       ) : (
         <>
           {updating ? <Text style={styles.updating}>Updating…</Text> : null}
+          {error ? <Text accessibilityRole="alert" style={styles.updating}>{error}</Text> : null}
+          {error && userId ? <Pressable onPress={() => void fetchGroups()}><Text style={styles.retry}>Retry</Text></Pressable> : null}
+          {!error && !updating && search.trim() && !groups.length ? <Text style={styles.updating}>No matching groups.</Text> : null}
           <GroupScreenExpanButton
             groups={groups}
             refreshing={refreshing}
-            onRefresh={onRefresh}
+            onRefresh={() => fetchGroups(true)}
           />
         </>
       )}
@@ -182,4 +179,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginBottom: 6,
   },
+  retry: { color: Colors.primary, paddingVertical: 8 },
 });

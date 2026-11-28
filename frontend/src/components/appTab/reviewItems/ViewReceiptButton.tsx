@@ -3,15 +3,15 @@ import { TouchableOpacity, Text, View, StyleSheet } from "react-native";
 import { Colors } from "@/constants/colors";
 import { router } from "expo-router";
 
-type Props = { receiptPath?: string; groupId?: string };
+type Props = { draftId: string };
 
-export default function ViewReceiptButton({ receiptPath, groupId }: Props) {
+export default function ViewReceiptButton({ draftId }: Props) {
   return (
     <TouchableOpacity
       onPress={() => {
         router.push({
           pathname: "/otherTab/review-item/view-receipt",
-          params: { receiptPath: receiptPath || "", groupId: groupId || "" },
+          params: { draftId },
         });
       }}
       style={styles.btn}

@@ -1,16 +1,15 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Colors } from '@/constants/colors';
-import { router } from 'expo-router';
-import type { Item, Member } from '@/types/reviewItem';
+import type { Item } from '@/types/reviewItem';
 import { formatCents } from '@/services/money';
 
 type Props = {
   item: Item;
-  members: Member[];
+  onEdit: () => void;
 };
 
-export default function ItemRow({ item, members }: Props) {
+export default function ItemRow({ item, onEdit }: Props) {
   const sharedAvas = item.sharedWith.slice(0, 3).map((id) => (
     <Image
       key={id}
@@ -22,12 +21,7 @@ export default function ItemRow({ item, members }: Props) {
 
   return (
     <TouchableOpacity
-      onPress={() => {
-        router.push({
-          pathname: '/otherTab/review-item/edit-item',
-          params: { item: JSON.stringify(item) },
-        });
-      }}
+      onPress={onEdit}
       style={styles.row}
       activeOpacity={0.8}
     >

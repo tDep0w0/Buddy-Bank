@@ -37,7 +37,7 @@ async def is_receipt_attached(
     result = await db.execute(
         select(Expense.id).where(
             Expense.group_id == group_id, Expense.receipt_image_url == path
-        )
+        ).limit(1)
     )
     return result.scalar_one_or_none() is not None
 
@@ -57,18 +57,20 @@ async def _authorize(
 async def get_receipt_signed_url(
     group_id: uuid.UUID,
     path: str,
+    draft: bool = False,
     _current_user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Issue a fresh signed URL for an attached receipt.
+    """Issue a fresh signed URL for an attached or caller-owned draft receipt.
 
     Any current group member may view a receipt that is already attached to a
     group expense. The path must be referenced by an expense in that group;
-    unbound objects cannot be browsed by other members.
+    unbound objects require explicit draft mode and verified object ownership.
     """
 
     validated_path = await _authorize(db, _current_user, group_id, path)
-    if not await is_receipt_attached(db, group_id, validated_path):
+    attached = await is_receipt_attached(db, group_id, validated_path)
+    if not attached and not draft:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Receipt is not attached to an expense in this group.",
@@ -78,6 +80,7 @@ async def get_receipt_signed_url(
         validated_path,
         group_id,
         SIGNED_URL_TTL_SECONDS,
+        **({"owner_id": _current_user.id} if not attached else {}),
     )
     return {"signedUrl": signed_url, "expiresIn": SIGNED_URL_TTL_SECONDS}
 

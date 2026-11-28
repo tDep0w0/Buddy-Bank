@@ -57,10 +57,11 @@ export async function uploadReceiptImage(
 export async function getReceiptSignedUrl(
   path: string,
   groupId: string,
+  forDraft = false,
 ): Promise<string> {
   const response = await fetch(
     `${API_URL}/receipts/signed-url?group_id=${encodeURIComponent(groupId)}` +
-      `&path=${encodeURIComponent(path)}`,
+      `&path=${encodeURIComponent(path)}${forDraft ? "&draft=true" : ""}`,
     { headers: await getAuthHeaders() },
   );
   if (!response.ok) throw await readError(response, "Failed to open receipt");

@@ -12,14 +12,20 @@ import {
 import { Colors } from "@/constants/colors";
 import SectionTitle from "@/components/appTab/reviewItems/SectionTitle";
 import { router } from "expo-router";
-import { useReviewStore, reviewStore } from "@/services/reviewStore";
+import { useRouteReviewDraft, reviewStore } from "@/services/reviewStore";
+import type { ReviewMember } from "@/services/receiptDrafts";
+import { randomUUID } from "expo-crypto";
 import { parseMoneyToCents } from "@/services/money";
 
 type Row = { id: string; name: string; included: boolean };
 
 export default function AddMissingItemScreen() {
-  const { members } = useReviewStore();
+  const { id, draft } = useRouteReviewDraft();
+  if (!draft || draft.confirmed) return <View style={styles.screen}><Text style={styles.label}>This receipt draft is no longer available.</Text></View>;
+  return <AddMissingItemForm key={id} draftId={id} members={draft.members} />;
+}
 
+function AddMissingItemForm({ draftId, members }: { draftId: string; members: ReviewMember[] }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState<string>("0");
   const [rows, setRows] = useState<Row[]>(
@@ -99,7 +105,8 @@ export default function AddMissingItemScreen() {
             try {
               const includedIds = rows.filter((r) => r.included).map((r) => r.id);
               if (!name.trim() || !includedIds.length) throw new Error("Enter an item name and assign at least one participant.");
-              reviewStore.addItem({ id: `manual_${Date.now()}`, name: name.trim(), priceCents: parseMoneyToCents(price), sharedWith: includedIds });
+               const item = { id: randomUUID(), name: name.trim(), priceCents: parseMoneyToCents(price), sharedWith: includedIds };
+               reviewStore.changeItems(draftId, (items) => [...items, item]);
               router.back();
             } catch (error) { Alert.alert("Invalid item", error instanceof Error ? error.message : "Check item details."); }
           }}

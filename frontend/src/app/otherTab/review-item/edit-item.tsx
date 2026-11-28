@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import {
   View,
   ScrollView,
@@ -12,37 +12,28 @@ import {
 import { Colors } from "@/constants/colors";
 import SectionTitle from "@/components/appTab/reviewItems/SectionTitle";
 import { useLocalSearchParams, router } from "expo-router";
-import { useReviewStore, reviewStore } from "@/services/reviewStore";
+import { useRouteReviewDraft, reviewStore } from "@/services/reviewStore";
+import type { ReviewItem, ReviewMember } from "@/services/receiptDrafts";
 import { formatCents, parseMoneyToCents } from "@/services/money";
 
 type Row = { id: string; name: string; included: boolean };
 
 export default function EditItemScreen() {
-  const { item: itemParam } = useLocalSearchParams<{ item?: string }>();
-  const { members } = useReviewStore();
+  const { itemId } = useLocalSearchParams<{ itemId?: string }>();
+  const { id, draft } = useRouteReviewDraft();
+  const item = draft?.items.find((row) => row.id === itemId);
+  if (!draft || draft.confirmed || !item) return <View style={styles.screen}><Text style={styles.label}>This receipt item is no longer available.</Text></View>;
+  return <EditItemForm key={`${id}:${item.id}`} draftId={id} item={item} members={draft.members} />;
+}
 
-  const parsed = useMemo(() => {
-    try {
-      return itemParam
-        ? (JSON.parse(itemParam) as {
-            id: string;
-            name: string;
-            priceCents: number;
-            sharedWith: string[];
-          })
-        : undefined;
-    } catch {
-      return undefined;
-    }
-  }, [itemParam]);
-
-  const [name, setName] = useState(parsed?.name ?? "");
-  const [price, setPrice] = useState<string>(parsed ? formatCents(parsed.priceCents) : "");
+function EditItemForm({ draftId, item, members }: { draftId: string; item: ReviewItem; members: ReviewMember[] }) {
+  const [name, setName] = useState(item.name);
+  const [price, setPrice] = useState(formatCents(item.priceCents));
 
   // Build rows from real members, marking those in sharedWith as included
   const [rows, setRows] = useState<Row[]>(
     members.map((m) => {
-      const isIncluded = parsed?.sharedWith?.includes(m.id) ?? false;
+      const isIncluded = item.sharedWith.includes(m.id);
       return {
         id: m.id,
         name: m.name,
@@ -117,16 +108,17 @@ export default function EditItemScreen() {
         <TouchableOpacity
           onPress={() => {
             try {
-              if (!parsed) throw new Error("This receipt item could not be loaded.");
               const includedIds = rows
                 .filter((r) => r.included)
                 .map((r) => r.id);
               if (!name.trim() || includedIds.length === 0) throw new Error("Enter a name and assign at least one participant.");
-              reviewStore.updateItem(parsed.id, {
-                name,
+              const updated = {
+                ...item,
+                name: name.trim(),
                 priceCents: parseMoneyToCents(price),
                 sharedWith: includedIds,
-              });
+              };
+              reviewStore.changeItems(draftId, (items) => items.map((row) => row.id === item.id ? updated : row));
               router.back();
             } catch (error) { Alert.alert("Invalid item", error instanceof Error ? error.message : "Check item details."); }
           }}
