@@ -1,5 +1,24 @@
 import { Platform } from "react-native";
 import { supabase } from "./supabase";
+import { API_URL } from "./api";
+
+/**
+ * Deep link used by Supabase for email confirmation, password reset and OAuth.
+ * On a real phone, `localhost` in the email redirect is unreachable, so derive
+ * an Expo Go URL from the API host unless explicitly overridden.
+ */
+export function getAuthRedirectUrl(route = "auth/callback"): string {
+  const override = process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL;
+  if (override) return override;
+
+  const path = route.replace(/^\/+/, "");
+  try {
+    const parsed = new URL(API_URL);
+    return `exp://${parsed.hostname}:8081/--/${path}`;
+  } catch {
+    return `exp://localhost:8081/--/${path}`;
+  }
+}
 
 export type AuthResult =
   | { ok: true }
@@ -30,7 +49,7 @@ export async function requestPasswordReset(email: string): Promise<void> {
     throw new Error("Enter a valid email address.");
   }
   const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-    redirectTo: "frontend://authTab/reset-password",
+    redirectTo: getAuthRedirectUrl("authTab/reset-password"),
   });
   if (error) throw error;
 }
@@ -45,9 +64,7 @@ export async function signInWithGoogle(): Promise<AuthResult> {
   // Trên native, vẫn dùng signInWithOAuth + redirectTo (đi kèm app scheme)
   // (xem phần cấu hình redirect bên dưới)
   const redirectTo =
-    Platform.OS === "web"
-      ? undefined
-      : "exp://localhost:19000/--/auth/callback"; // thay bằng scheme của bạn
+    Platform.OS === "web" ? undefined : getAuthRedirectUrl("auth/callback");
 
   const { error } = await supabase.auth.signInWithOAuth({
     provider: "google",

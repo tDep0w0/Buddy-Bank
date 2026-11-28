@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Alert, ScrollView, StyleSheet, Image, View } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../../services/supabase";
+import { getAuthRedirectUrl } from "../../services/auth";
 import { ensureUserProfile } from "../../services/user";
 import { Colors } from "../../constants/colors";
 
@@ -49,6 +50,7 @@ export default function SignupScreen() {
             full_name: name.trim(),
             username: usernameTrim,
           },
+          emailRedirectTo: getAuthRedirectUrl("auth/callback"),
         },
       });
 

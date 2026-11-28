@@ -24,7 +24,20 @@ sed -E 's/=.*/=<redacted>/' frontend/.env
 Required names:
 
 - `backend/.env`: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `SUPABASE_URL`, `SUPABASE_KEY`, `OPENROUTER_API_KEY`.
-- `frontend/.env`: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, optionally `EXPO_PUBLIC_API_URL` (default `http://localhost:8000/api`).
+- `frontend/.env`: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, optionally `EXPO_PUBLIC_API_URL` (default `http://localhost:8000/api`) and `EXPO_PUBLIC_AUTH_REDIRECT_URL` (optional override for email/OAuth deep links).
+
+In Supabase Dashboard → **Authentication → URL Configuration**, set **Site URL**
+to `https://<project>.supabase.co` (not `http://localhost`) and allow these
+Redirect URLs:
+
+```text
+exp://10.0.0.248:8081/--/auth/callback
+exp://10.0.0.248:8081/--/authTab/reset-password
+exp://localhost:8081/--/auth/callback
+```
+
+Resend the confirmation email after changing this. For a faster local demo,
+turn off email confirmation under **Authentication → Providers → Email**.
 
 For a physical device, replace `localhost` with your Mac LAN IP, for example
 `http://10.0.0.248:8000/api` (`ipconfig getifaddr en0`).

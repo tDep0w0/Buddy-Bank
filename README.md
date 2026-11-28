@@ -62,6 +62,19 @@ Fill in:
 
 Never commit either `.env` file.
 
+> Supabase Auth: in **Authentication → URL Configuration**, set **Site URL** to
+> your Supabase project URL (or a real public web URL), not `http://localhost`.
+> Add these Redirect URLs (adjust the IP to your Mac):
+>
+> - `exp://10.0.0.248:8081/--/auth/callback`
+> - `exp://10.0.0.248:8081/--/authTab/reset-password`
+> - `exp://localhost:8081/--/auth/callback`
+>
+> The app now sends `emailRedirectTo` from `EXPO_PUBLIC_AUTH_REDIRECT_URL`, or
+> derives it from `EXPO_PUBLIC_API_URL`. Resend the confirmation email after
+> changing these settings. For the fastest local demo, disable email confirmation
+> under **Authentication → Providers → Email**; signup then logs in immediately.
+
 Find the LAN IP of the machine running the backend:
 
 ```bash

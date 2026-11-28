@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   resetPasswordForEmail: vi.fn(),
 }));
 vi.mock("./supabase", () => ({ supabase: { auth: mocks } }));
+vi.mock("./api", () => ({ API_URL: "http://10.0.0.248:8000/api" }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 describe("auth service", () => {
@@ -25,7 +26,9 @@ describe("auth service", () => {
   it("requests a reset using normalized email and the configured app deep link", async () => {
     mocks.resetPasswordForEmail.mockResolvedValue({ error: null });
     await requestPasswordReset(" A@Example.com ");
-    expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith("a@example.com", { redirectTo: "frontend://authTab/reset-password" });
+    expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith("a@example.com", {
+      redirectTo: "exp://10.0.0.248:8081/--/authTab/reset-password",
+    });
   });
 
   it("rejects malformed reset email before making a request", async () => {
