@@ -24,6 +24,7 @@ import { supabase } from "@/services/supabase";
 import { getGroupInfo } from "@/services/group";
 import { getBalances } from "@/services/balance";
 import { deleteExpense } from "@/services/expense";
+import { useReviewActor } from "@/services/reviewStore";
 
 type GroupInfo = {
   id: string;
@@ -35,6 +36,8 @@ export default function GroupDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const groupId = String(id);
   const navigation = useNavigation();
+  const actorId = useReviewActor();
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalPosition, setModalPosition] = useState<{ x: number; y: number }>({
@@ -98,6 +101,7 @@ export default function GroupDetail() {
       setUserExpenseCents(info.userExpenseCents);
       setTotalExpenseCents(info.totalExpenseCents);
       setExpenses((info.expenses ?? []) as GroupExpense[]);
+      setLoadedFor(uid);
       setBalances(balanceRows as GroupBalance[]);
     } catch (e: any) {
       setError(e?.message ?? "Unable to load group.");
@@ -190,6 +194,8 @@ export default function GroupDetail() {
             />
             <ExpensesContent
               expenses={expenses}
+              actorId={actorId === loadedFor ? actorId : null}
+              onEditExpense={(expenseId) => router.push({ pathname: "/otherTab/addExpense", params: { expenseId } })}
               onPressExpense={(expenseId) => {
                 const expense = expenses.find((e) => e.id === expenseId);
                 router.push({

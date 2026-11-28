@@ -2,10 +2,12 @@ import { View, Text, StyleSheet, ScrollView } from "react-native";
 import ExpensesRow from "./ExpensesRow";
 import { Colors } from "@/constants/colors";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
+import { canManageExpense } from "@/services/expenseFormState";
 
 export type GroupExpense = {
   id: string;
   created_at: string;
+  created_by: string | null;
   description: string;
   amount: number;
   category: string;
@@ -15,6 +17,8 @@ export type GroupExpense = {
 type Props = {
   expenses: GroupExpense[];
   onPressExpense: (expenseId: string) => void;
+  actorId: string | null;
+  onEditExpense?: (expenseId: string) => void;
   onDeleteExpense?: (expenseId: string) => void;
 };
 
@@ -60,7 +64,7 @@ function groupByDate(expenses: GroupExpense[]) {
   return groups;
 }
 
-export default function ExpensesContent({ expenses, onPressExpense, onDeleteExpense }: Props) {
+export default function ExpensesContent({ expenses, actorId, onPressExpense, onEditExpense, onDeleteExpense }: Props) {
   const groups = groupByDate(expenses);
 
   if (expenses.length === 0) {
@@ -96,7 +100,8 @@ export default function ExpensesContent({ expenses, onPressExpense, onDeleteExpe
                   payer: expense.payer?.username ?? "Unknown",
                 }}
                 onPress={() => onPressExpense(expense.id)}
-                onDelete={() => onDeleteExpense?.(expense.id)}
+                onEdit={canManageExpense(expense.created_by, actorId) && onEditExpense ? () => onEditExpense(expense.id) : undefined}
+                onDelete={canManageExpense(expense.created_by, actorId) && onDeleteExpense ? () => onDeleteExpense(expense.id) : undefined}
               />
               {index < group.items.length - 1 && (
                 <View style={styles.separatorLine} />

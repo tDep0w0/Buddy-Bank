@@ -1,4 +1,10 @@
-export type ReviewItem = { id: string; name: string; priceCents: number; sharedWith: string[] };
+export type ReviewItem = {
+  id: string;
+  name: string;
+  priceCents: number;
+  sharedWith: string[];
+  allocations?: { user_id: string; amount_cents: number }[];
+};
 export type ReviewMember = { id: string; name: string };
 export type DraftScope = { actorId: string; groupId: string; formId: string } & (
   | { mode: "create" }
@@ -38,7 +44,7 @@ export function createReceiptDraftStore() {
       if (actor !== draft.scope.actorId || drafts.has(id)) return false;
       drafts.set(id, {
         ...draft,
-        items: draft.items.map((item) => ({ ...item, sharedWith: [...item.sharedWith] })),
+        items: draft.items.map((item) => ({ ...item, sharedWith: [...item.sharedWith], allocations: item.allocations?.map((row) => ({ ...row })) })),
         confirmed: false,
       });
       emit();

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import AuthenticatedUser, get_current_user
 from app.api.expense_guards import (
@@ -15,6 +16,7 @@ from app.services.accounting import ExpenseValidationError
 from app.services.debt import DebtBalanceInvariantError
 from app.services.money import MonetaryValueError
 from app.services.expense_requests import ExpenseRequestConflict, load_replay, payload_hash, save_replay
+from app.services.receipt_storage import validate_receipt_object, validate_receipt_path
 from app.services.expense import (
     add_expense,
     delete_expense,
@@ -49,6 +51,11 @@ def _debt_conflict(exc: DebtBalanceInvariantError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
+async def _validate_attachment(path: str | None, group_id: uuid.UUID, actor_id: uuid.UUID) -> None:
+    if path is not None:
+        await run_in_threadpool(validate_receipt_object, validate_receipt_path(path, group_id), actor_id)
+
+
 @router.post("/", response_model=ExpenseRead)
 async def create_expense(
     current_user: AuthenticatedUser = Depends(get_current_user),
@@ -66,6 +73,7 @@ async def create_expense(
             if replay is not None:
                 return replay
         validate_participants(expense, member_ids)
+        await _validate_attachment(expense.receipt_image_url, expense.group_id, current_user.id)
         result = await add_expense(expense, current_user.id, db)
         if idempotency_key is not None and digest is not None:
             await save_replay(db, current_user.id, idempotency_key, digest, result)
@@ -98,7 +106,8 @@ async def update_expense_route(
     current_user: AuthenticatedUser = Depends(get_current_user),
     expense_id: uuid.UUID = ...,
     expense_data: ExpenseCreate = Body(...),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    if_match: str | None = Header(None),
 ):
     context, member_ids = await require_write_context(
         db, current_user.id, expense_id
@@ -112,6 +121,18 @@ async def update_expense_route(
     validate_participants(expense_data, member_ids)
 
     try:
+        if if_match is not None:
+            existing = await get_expense(expense_id, db)
+            if existing is None:
+                raise _not_found()
+            if if_match != f'"{existing.revision}"':
+                raise HTTPException(status_code=412, detail="This expense changed since you opened it. Reload it before editing again.")
+            if existing.items and not expense_data.items:
+                raise HTTPException(status_code=422, detail="Keep at least one item when editing an itemized expense.")
+        # The locked expense may keep its existing receipt even when it was
+        # uploaded by a different user. A replacement must belong to the actor.
+        if expense_data.receipt_image_url != context.receipt_image_url:
+            await _validate_attachment(expense_data.receipt_image_url, context.group_id, current_user.id)
         updated = await update_expense(expense_id, expense_data, db)
     except ExpenseValidationError as exc:
         raise _invalid_request(exc) from exc

@@ -10,7 +10,8 @@ import ItemsList from "@/components/appTab/reviewItems/ItemsList";
 import FooterPrimaryButton from "@/components/appTab/reviewItems/FooterPrimaryButton";
 import { useRouteReviewDraft, reviewStore } from "@/services/reviewStore";
 import type { ReviewItem } from "@/services/receiptDrafts";
-import { allocateEvenly, aggregateItemAllocations, formatCents, MAX_MONEY_CENTS } from "@/services/money";
+import { aggregateItemAllocations, formatCents, MAX_MONEY_CENTS } from "@/services/money";
+import { isValidReviewItem, itemAllocations } from "@/services/expenseFormState";
 
 const noItems: ReviewItem[] = [];
 
@@ -18,8 +19,8 @@ export default function ReviewItemsScreen() {
   const { id, draft } = useRouteReviewDraft();
   const items = draft?.items ?? noItems;
   const totalCents = items.reduce((sum, item) => sum + item.priceCents, 0);
-  const allocations = useMemo(() => aggregateItemAllocations(items.map((item) => ({
-    allocations: item.sharedWith.length ? allocateEvenly(item.priceCents, item.sharedWith).map((row) => ({ user_id: row.user_id, amount_cents: row.amount_cents })) : [],
+  const allocations = useMemo(() => aggregateItemAllocations(items.filter(isValidReviewItem).map((item) => ({
+    allocations: itemAllocations(item),
   }))), [items]);
   if (!draft) return <View style={styles.screen}><Text style={styles.error}>This receipt draft is no longer available.</Text></View>;
   const { members, receiptPath } = draft;
@@ -29,17 +30,17 @@ export default function ReviewItemsScreen() {
     amountCents: allocations.get(member.id) ?? 0,
     isMe: false,
   }));
-  const invalidItems = items.some((item) => !item.name.trim() || !item.sharedWith.length || item.priceCents < item.sharedWith.length);
+  const invalidItems = items.some((item) => !isValidReviewItem(item));
   const invalidTotal = totalCents > MAX_MONEY_CENTS || !Number.isSafeInteger(totalCents);
 
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.topCard}>
-          <TotalBillCard totalCents={totalCents} />
+          {!invalidTotal ? <TotalBillCard totalCents={totalCents} /> : null}
           {receiptPath ? <ViewReceiptButton draftId={id} /> : null}
           {!invalidTotal ? <Text style={styles.helper}>Item total: ${formatCents(totalCents)}. This exact amount becomes the expense total.</Text> : null}
-          {invalidItems ? <Text style={styles.error}>Each item needs a name and at least one cent per assigned participant.</Text> : null}
+          {invalidItems ? <Text style={styles.error}>Each item needs a name and positive allocations that add up to its price.</Text> : null}
           {invalidTotal ? <Text style={styles.error}>This receipt exceeds the maximum expense amount.</Text> : null}
         </View>
         <SectionTitle>SPLIT BREAKDOWN</SectionTitle>

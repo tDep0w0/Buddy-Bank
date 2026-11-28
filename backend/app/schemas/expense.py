@@ -174,6 +174,7 @@ class ExpenseRead(BaseModel):
     created_at: datetime.datetime
     splits: list[ExpenseSplitRead] = Field(default_factory=list)
     items: list[ReceiptItemRead] = Field(default_factory=list)
+    revision: str | None = None
 
     @field_validator("amount", mode="before")
     @classmethod

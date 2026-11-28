@@ -137,6 +137,7 @@ class FakeSession:
                 context.payer_id,
                 context.amount,
                 context.created_by,
+                None,  # stored receipt object path
             )
             return FakeResult(rows=[row])
 

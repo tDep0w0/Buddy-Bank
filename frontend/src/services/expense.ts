@@ -17,6 +17,7 @@ function messageFor(status: number, detail: unknown): string {
   if (status === 403) return typeof detail === "string" ? detail : "You are not allowed to do this.";
   if (status === 404) return "Expense not found.";
   if (status === 409) return typeof detail === "string" ? detail : "The ledger changed. Review it before retrying.";
+  if (status === 412) return typeof detail === "string" ? detail : "This expense changed. Reload before editing again.";
   if (status === 422) {
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail)) return detail.map((entry) => entry?.msg ?? "Invalid expense.").join(" ");
@@ -40,8 +41,8 @@ async function request<T>(path: string, init: RequestInit = {}, expectedActor?: 
   return response.json() as Promise<T>;
 }
 
-export function getExpense(expenseId: string): Promise<ExpenseReadDto> {
-  return request<ExpenseReadDto>(`/expenses/${encodeURIComponent(expenseId)}`);
+export function getExpense(expenseId: string, actorId?: string): Promise<ExpenseReadDto> {
+  return request<ExpenseReadDto>(`/expenses/${encodeURIComponent(expenseId)}`, {}, actorId);
 }
 
 export async function postExpense(expense: ExpenseCreateDto, requestId?: string, actorId?: string): Promise<ExpenseReadDto> {
@@ -55,8 +56,10 @@ export async function postExpense(expense: ExpenseCreateDto, requestId?: string,
   } finally { clearTimeout(timeout); }
 }
 
-export function updateExpense(expenseId: string, expense: ExpenseCreateDto): Promise<ExpenseReadDto> {
-  return request<ExpenseReadDto>(`/expenses/${encodeURIComponent(expenseId)}`, { method: "PUT", body: JSON.stringify(expense) });
+export function updateExpense(expenseId: string, expense: ExpenseCreateDto, revision: string, actorId: string): Promise<ExpenseReadDto> {
+  return request<ExpenseReadDto>(`/expenses/${encodeURIComponent(expenseId)}`, {
+    method: "PUT", body: JSON.stringify(expense), headers: { "If-Match": `"${revision}"` },
+  }, actorId);
 }
 
 export function deleteExpense(expenseId: string): Promise<void> {

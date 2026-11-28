@@ -1,0 +1,28 @@
+import { expect, it } from "vitest";
+import { canManageExpense, hydrateExpense, isValidReviewItem, itemAllocations } from "./expenseFormState";
+import type { ExpenseReadDto } from "../types/expenseApi";
+
+const split = (user_id: string, amount: string) => ({ id: user_id, expense_id: "expense", receipt_item_id: null, user_id, amount, created_at: "2026-11-01" });
+const expense: ExpenseReadDto = {
+  id: "expense", group_id: "group", created_by: "creator", payer_id: "payer", amount: "18.00",
+  description: "Drinks", category: "fd", created_at: "2026-11-01", receipt_image_url: "group/receipt.jpg",
+  splits: [split("alice", "12.00"), split("bob", "6.00")],
+  items: [{ id: "item", expense_id: "expense", name: "Drinks", price: "18.00", created_at: "2026-11-01",
+    splits: [split("alice", "12.00"), split("bob", "6.00")] }],
+};
+
+it("prepopulates exact unequal allocations instead of repartitioning stored items", () => {
+  const hydrated = hydrateExpense(expense);
+  expect(hydrated).toMatchObject({ amount: "18.00", description: "Drinks", payer: "payer", category: "food", receiptPath: "group/receipt.jpg" });
+  expect(hydrated.participants.map((member) => member.amountText)).toEqual(["12.00", "6.00"]);
+  expect(itemAllocations(hydrated.items[0])).toEqual([{ user_id: "alice", amount_cents: 1200 }, { user_id: "bob", amount_cents: 600 }]);
+  expect(isValidReviewItem(hydrated.items[0])).toBe(true);
+  expect(isValidReviewItem({ ...hydrated.items[0], priceCents: 1801 })).toBe(false);
+});
+
+it("never substitutes payer for owner or gives unknown owners actions", () => {
+  expect(canManageExpense(expense.created_by, "creator")).toBe(true);
+  expect(canManageExpense(expense.created_by, "payer")).toBe(false);
+  expect(canManageExpense(null, "payer")).toBe(false);
+  expect(canManageExpense(null, null)).toBe(false);
+});

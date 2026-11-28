@@ -44,4 +44,5 @@ export type ExpenseReadDto = {
   created_at: string;
   splits: ExpenseSplitReadDto[];
   items: ReceiptItemReadDto[];
+  revision?: string | null;
 };

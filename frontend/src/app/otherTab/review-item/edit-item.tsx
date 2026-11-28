@@ -15,8 +15,9 @@ import { useLocalSearchParams, router } from "expo-router";
 import { useRouteReviewDraft, reviewStore } from "@/services/reviewStore";
 import type { ReviewItem, ReviewMember } from "@/services/receiptDrafts";
 import { formatCents, parseMoneyToCents } from "@/services/money";
+import { isValidReviewItem, itemAllocations } from "@/services/expenseFormState";
 
-type Row = { id: string; name: string; included: boolean };
+type Row = { id: string; name: string; included: boolean; amount: string };
 
 export default function EditItemScreen() {
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
@@ -29,15 +30,18 @@ export default function EditItemScreen() {
 function EditItemForm({ draftId, item, members }: { draftId: string; item: ReviewItem; members: ReviewMember[] }) {
   const [name, setName] = useState(item.name);
   const [price, setPrice] = useState(formatCents(item.priceCents));
+  const [custom, setCustom] = useState(!!item.allocations);
 
   // Build rows from real members, marking those in sharedWith as included
   const [rows, setRows] = useState<Row[]>(
     members.map((m) => {
       const isIncluded = item.sharedWith.includes(m.id);
+      const cents = isValidReviewItem(item) ? itemAllocations(item).find((row) => row.user_id === m.id)?.amount_cents : undefined;
       return {
         id: m.id,
         name: m.name,
         included: isIncluded,
+        amount: cents === undefined ? "" : formatCents(cents),
       };
     }),
   );
@@ -83,6 +87,9 @@ function EditItemForm({ draftId, item, members }: { draftId: string; item: Revie
 
         <View style={{ height: 12 }} />
         <SectionTitle>SPLIT BREAKDOWN</SectionTitle>
+        <TouchableOpacity onPress={() => setCustom((value) => !value)} accessibilityRole="button">
+          <Text style={styles.label}>{custom ? "Exact amounts · Use equal split" : "Equal split · Enter exact amounts"}</Text>
+        </TouchableOpacity>
 
         <View>
           {rows.map((r) => (
@@ -96,7 +103,15 @@ function EditItemForm({ draftId, item, members }: { draftId: string; item: Revie
                 style={styles.avatarSmall}
               />
               <Text style={styles.rowName}>{r.name}</Text>
-
+              {custom && r.included ? <TextInput
+                accessibilityLabel={`Amount assigned to ${r.name}`}
+                keyboardType="decimal-pad"
+                value={r.amount}
+                placeholder="0.00"
+                placeholderTextColor={Colors.textGray}
+                style={styles.amountInput}
+                onChangeText={(amount) => setRows((prev) => prev.map((row) => row.id === r.id ? { ...row, amount } : row))}
+              /> : null}
             </View>
           ))}
         </View>
@@ -117,7 +132,9 @@ function EditItemForm({ draftId, item, members }: { draftId: string; item: Revie
                 name: name.trim(),
                 priceCents: parseMoneyToCents(price),
                 sharedWith: includedIds,
+                allocations: custom ? rows.filter((row) => row.included).map((row) => ({ user_id: row.id, amount_cents: parseMoneyToCents(row.amount) })) : undefined,
               };
+              if (!isValidReviewItem(updated)) throw new Error("Positive item allocations must add up to the item price exactly.");
               reviewStore.changeItems(draftId, (items) => items.map((row) => row.id === item.id ? updated : row));
               router.back();
             } catch (error) { Alert.alert("Invalid item", error instanceof Error ? error.message : "Check item details."); }

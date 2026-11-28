@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Colors } from "@/constants/colors";
 import ExpenseHero from "@/components/appTab/expense-detail/ExpenseHero";
 import ItemsCard, { DetailItem } from "@/components/appTab/expense-detail/ItemCard";
@@ -9,7 +9,9 @@ import ItemDetailSheet from "@/components/appTab/expense-detail/ItemDetailSheet"
 import { getExpense, deleteExpense } from "@/services/expense";
 import { getGroupMembers } from "@/services/group";
 import { supabase } from "@/services/supabase";
-import { parseMoneyToCents } from "@/services/money";
+import { parseStoredMoneyToCents } from "@/services/money";
+import { canManageExpense } from "@/services/expenseFormState";
+import { useReviewActor } from "@/services/reviewStore";
 import type { ExpenseReadDto } from "@/types/expenseApi";
 
 export default function ExpenseDetailScreen() {
@@ -17,6 +19,7 @@ export default function ExpenseDetailScreen() {
   const [expense, setExpense] = useState<ExpenseReadDto | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [actorId, setActorId] = useState("");
+  const sessionActor = useReviewActor();
   const [sheetItem, setSheetItem] = useState<DetailItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -38,7 +41,7 @@ export default function ExpenseDetailScreen() {
     } finally { setLoading(false); }
   }, [id]);
 
-  useEffect(() => { void load(); }, [load]);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const remove = () => Alert.alert("Delete expense?", "This reverses the expense from group balances. This action cannot be undone.", [
     { text: "Cancel", style: "cancel" },
@@ -57,25 +60,28 @@ export default function ExpenseDetailScreen() {
   const items: DetailItem[] = expense.items.map((item) => ({
     id: item.id,
     name: item.name,
-    priceCents: parseMoneyToCents(item.price),
+    priceCents: parseStoredMoneyToCents(item.price),
     sharedWith: item.splits.map((split) => split.user_id),
     participantNames: item.splits.map((split) => names[split.user_id] ?? "Group member"),
-    allocations: item.splits.map((split) => ({ userId: split.user_id, name: names[split.user_id] ?? "Group member", amountCents: parseMoneyToCents(split.amount) })),
+    allocations: item.splits.map((split) => ({ userId: split.user_id, name: names[split.user_id] ?? "Group member", amountCents: parseStoredMoneyToCents(split.amount) })),
   }));
   const splits: SplitRow[] = expense.splits.map((split) => ({
     id: split.user_id,
     name: names[split.user_id] ?? "Group member",
-    amountCents: parseMoneyToCents(split.amount),
+    amountCents: parseStoredMoneyToCents(split.amount),
     isPayer: split.user_id === expense.payer_id,
   }));
   const categoryNames: Record<string, string> = { general: "General", fd: "Food & Drink", transport: "Transport", shopping: "Shopping", entertainment: "Entertainment" };
-  const canDelete = expense.created_by !== null && expense.created_by === actorId;
+  const canChange = sessionActor === actorId && canManageExpense(expense.created_by, actorId);
 
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <ExpenseHero title={expense.description} payer={names[expense.payer_id] ?? "Group member"} dateStr={new Date(expense.created_at).toLocaleString()} amountCents={parseMoneyToCents(expense.amount)} category={categoryNames[expense.category] ?? expense.category} />
-        {canDelete ? <TouchableOpacity disabled={deleting} style={styles.delete} onPress={remove}><Text style={styles.deleteText}>{deleting ? "Deleting…" : "Delete expense"}</Text></TouchableOpacity> : null}
+        <ExpenseHero title={expense.description} payer={names[expense.payer_id] ?? "Group member"} dateStr={new Date(expense.created_at).toLocaleString()} amountCents={parseStoredMoneyToCents(expense.amount)} category={categoryNames[expense.category] ?? expense.category} />
+        {canChange ? <>
+          <TouchableOpacity disabled={deleting} style={styles.delete} onPress={() => router.push({ pathname: "/otherTab/addExpense", params: { expenseId: expense.id } })}><Text style={styles.retry}>Edit expense</Text></TouchableOpacity>
+          <TouchableOpacity disabled={deleting} style={styles.delete} onPress={remove}><Text style={styles.deleteText}>{deleting ? "Deleting…" : "Delete expense"}</Text></TouchableOpacity>
+        </> : null}
         {!expense.created_by ? <Text style={styles.legacy}>Legacy expense: ownership is unknown, so it cannot be changed.</Text> : null}
         <ItemsCard items={items} receiptPath={expense.receipt_image_url} groupId={expense.group_id} onPressItem={setSheetItem} />
         <SplitBreakdownCard rows={splits} />

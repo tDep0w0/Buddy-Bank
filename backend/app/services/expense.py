@@ -7,6 +7,7 @@ only by that outer commit/rollback. Reads never take write locks.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 
 from sqlalchemy import delete, select
@@ -77,7 +78,11 @@ def _serialize_expense(
     db_items: list[DBReceiptItem],
     db_splits: list[DBExpenseSplit],
 ) -> ExpenseRead:
-    return ExpenseRead(
+    # ORM relationship iteration order is unspecified. The server-issued
+    # revision must be stable until the persisted expense snapshot changes.
+    db_splits = sorted(db_splits, key=lambda split: str(split.id))
+    db_items = sorted(db_items, key=lambda item: (item.created_at, str(item.id)))
+    result = ExpenseRead(
         id=db_expense.id,
         payer_id=db_expense.payer_id,
         group_id=db_expense.group_id,
@@ -121,6 +126,8 @@ def _serialize_expense(
             for item in db_items
         ],
     )
+    result.revision = hashlib.sha256(result.model_dump_json(exclude={"revision"}).encode("utf-8")).hexdigest()
+    return result
 
 
 def _contribution_from_stored(db_expense: DBExpense) -> ExpenseContribution:
@@ -273,7 +280,8 @@ async def update_expense(
 
     # created_by and group_id are deliberately immutable.
     db_expense.payer_id = expense_data.payer_id
-    db_expense.receipt_image_url = expense_data.receipt_image_url
+    if "receipt_image_url" in expense_data.model_fields_set:
+        db_expense.receipt_image_url = expense_data.receipt_image_url
     db_expense.amount = to_money(new_contribution.amount, field="expense amount")
     db_expense.description = expense_data.description
     db_expense.category = expense_data.category

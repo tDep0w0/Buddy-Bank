@@ -52,6 +52,7 @@ class ExpenseContext:
     payer_id: uuid.UUID
     amount: Decimal
     created_by: uuid.UUID | None
+    receipt_image_url: str | None = None
 
 
 def _signed32(value: int) -> int:
@@ -119,6 +120,7 @@ async def load_expense_context(
         DBExpense.payer_id,
         DBExpense.amount,
         DBExpense.created_by,
+        DBExpense.receipt_image_url,
     ).where(DBExpense.id == bindparam("expense_context_id"))
     result = await db.execute(
         stmt.execution_options(populate_existing=True),
@@ -133,6 +135,7 @@ async def load_expense_context(
         payer_id=row[2],
         amount=row[3],
         created_by=row[4],
+        receipt_image_url=row[5],
     )
 
 

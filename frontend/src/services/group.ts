@@ -43,23 +43,10 @@ export async function getGroupInfo(groupId: string, userId: string) {
     .select("expense")
     .eq("group_id", groupId);
 
-  const expensePromise = supabase
-    .from("expense")
-    .select(
-      `
-        id,
-        created_at,
-        description,
-        amount,
-        category,
-        payer:user (
-          id,
-          username
-        )
-      `,
-    )
-    .eq("group_id", groupId)
-    .order("created_at", { ascending: false });
+  const expenseFields = "id, created_at, description, amount, category, payer:user!expenses_payer_id_fkey(id, username)" as const;
+  const expensesForGroup = () => supabase.from("expense");
+  const expensePromise = expensesForGroup().select(`${expenseFields}, created_by`)
+    .eq("group_id", groupId).order("created_at", { ascending: false }).order("id");
 
   const [
     groupResult,
@@ -76,14 +63,22 @@ export async function getGroupInfo(groupId: string, userId: string) {
   if (groupResult.error) throw groupResult.error;
   if (userExpenseResult.error) throw userExpenseResult.error;
   if (totalExpenseResult.error) throw totalExpenseResult.error;
-  if (expenseResult.error) throw expenseResult.error;
+  // Pre-001 schemas cannot identify an owner. Do not derive one from payer.
+  const ownerColumnMissing = expenseResult.error?.code === "42703" && expenseResult.error.message.includes("created_by");
+  if (expenseResult.error && !ownerColumnMissing) throw expenseResult.error;
 
   const userExpenseCents = parseStoredMoneyToCents(String(userExpenseResult.data[0]?.expense ?? 0));
   const totalExpenseCents = totalExpenseResult.data.reduce(
     (sum, row) => sum + parseStoredMoneyToCents(String(row.expense ?? 0)),
     0,
   );
-  const expenses = expenseResult.data;
+  let expenses = expenseResult.data ?? [];
+  if (ownerColumnMissing) {
+    const legacy = await expensesForGroup().select(expenseFields)
+      .eq("group_id", groupId).order("created_at", { ascending: false }).order("id");
+    if (legacy.error) throw legacy.error;
+    expenses = legacy.data.map((expense) => ({ ...expense, created_by: null }));
+  }
 
   return {
     group: groupResult.data,

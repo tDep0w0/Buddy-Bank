@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useIsFocused, useNavigation, usePreventRemove } from "@react-navigation/native";
 import { randomUUID } from "expo-crypto";
 import { Colors } from "@/constants/colors";
@@ -15,43 +15,71 @@ import { DEFAULT_CATEGORIES } from "@/constants/categories";
 import { scanReceipt } from "@/services/receipt";
 import { reviewStore, useReviewActor } from "@/services/reviewStore";
 import type { DraftScope, ReviewItem } from "@/services/receiptDrafts";
-import { refreshParticipants } from "@/services/expenseFormState";
+import { canManageExpense, hydrateExpense, isValidReviewItem, itemAllocations, refreshParticipants } from "@/services/expenseFormState";
 import { createLatestRequest } from "@/services/latestRequest";
 import { getGroupMembers } from "@/services/group";
-import { ExpenseApiError, postExpense } from "@/services/expense";
+import { ExpenseApiError, getExpense, postExpense, updateExpense } from "@/services/expense";
 import { allocateEvenly, aggregateItemAllocations, createSubmissionGate, formatCents, parseMoneyToCents, validateAllocations } from "@/services/money";
-import type { ExpenseCreateDto } from "@/types/expenseApi";
+import type { ExpenseCreateDto, ExpenseReadDto } from "@/types/expenseApi";
 
 type GroupMember = { id: string; name: string; avatar?: string };
 
 export default function AddExpensesScreen() {
-  const { groupId: rawGroupId } = useLocalSearchParams<{ groupId?: string }>();
+  const { groupId: rawGroupId, expenseId } = useLocalSearchParams<{ groupId?: string; expenseId?: string }>();
   const groupId = typeof rawGroupId === "string" ? rawGroupId : "";
   const actorId = useReviewActor();
   if (!actorId) return <View style={styles.screen}><Text style={styles.error}>Sign in to add an expense.</Text></View>;
+  if (typeof expenseId === "string" && expenseId) return <EditExpenseLoader key={`${actorId}:${expenseId}`} actorId={actorId} expenseId={expenseId} />;
   return <ExpenseForm key={`${actorId}:${groupId}`} groupId={groupId} userId={actorId} />;
 }
 
-function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
+function EditExpenseLoader({ expenseId, actorId }: { expenseId: string; actorId: string }) {
+  const [expense, setExpense] = useState<ExpenseReadDto>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError("");
+    void getExpense(expenseId, actorId).then((result) => {
+      if (!active) return;
+      if (!canManageExpense(result.created_by, actorId)) throw new Error("Only the expense creator may edit this expense.");
+      if (!result.revision) throw new Error("This API does not support safe expense edits. Update the backend and retry.");
+      setExpense(result);
+    }).catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Unable to open the expense."); });
+    return () => { active = false; };
+  }, [expenseId, actorId, attempt]);
+  return <>
+    <Stack.Screen options={{ title: "Edit Expense" }} />
+    {expense ? <ExpenseForm initial={expense} groupId={expense.group_id} userId={actorId} /> : <View style={styles.screen}>
+      {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><TouchableOpacity onPress={() => setAttempt((n) => n + 1)}><Text style={styles.action}>Retry</Text></TouchableOpacity></> : <ActivityIndicator color={Colors.primary} />}
+    </View>}
+  </>;
+}
+
+function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: string; initial?: ExpenseReadDto }) {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
   const [formId] = useState(randomUUID);
-  const scope = useMemo<DraftScope>(() => ({ actorId: userId, groupId, formId, mode: "create" }), [userId, groupId, formId]);
+  const expenseId = initial?.id;
+  const scope = useMemo<DraftScope>(() => expenseId
+    ? { actorId: userId, groupId, formId, mode: "edit", expenseId }
+    : { actorId: userId, groupId, formId, mode: "create" }, [userId, groupId, formId, expenseId]);
+  const [hydrated] = useState(() => initial ? hydrateExpense(initial) : undefined);
   const pendingReview = useRef("");
   const latestScan = useRef(createLatestRequest()).current;
   const memberIds = useRef<string[] | null>(null);
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [amountText, setAmountText] = useState("");
-  const [desc, setDesc] = useState("");
-  const [payerId, setPayerId] = useState("");
-  const [categoryId, setCategoryId] = useState("general");
+  const [amountText, setAmountText] = useState(hydrated?.amount ?? "");
+  const [desc, setDesc] = useState(hydrated?.description ?? "");
+  const [payerId, setPayerId] = useState(hydrated?.payer ?? "");
+  const [categoryId, setCategoryId] = useState(hydrated?.category ?? "general");
   const [categoryModal, setCategoryModal] = useState(false);
-  const [splitMode, setSplitMode] = useState<"equal" | "custom">("equal");
-  const [participants, setParticipants] = useState<Participant[]>([]);
-  const [receiptPath, setReceiptPath] = useState<string>();
-  const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
+  const [splitMode, setSplitMode] = useState<"equal" | "custom">(initial ? "custom" : "equal");
+  const [participants, setParticipants] = useState<Participant[]>(hydrated?.participants ?? []);
+  const [receiptPath, setReceiptPath] = useState<string | undefined>(hydrated?.receiptPath);
+  const [reviewItems, setReviewItems] = useState<ReviewItem[]>(hydrated?.items ?? []);
   const [receiptError, setReceiptError] = useState("");
   const [retryUri, setRetryUri] = useState("");
   const [membershipNotice, setMembershipNotice] = useState("");
@@ -120,7 +148,7 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
         }
         setGroupMembers(members);
         setPayerId((current) => current || userId);
-        setParticipants((current) => refreshParticipants(current, members, previous === null));
+        setParticipants((current) => refreshParticipants(current, members, !expenseId && previous === null));
       } catch (cause) {
         if (active) setLoadError(cause instanceof Error ? cause.message : "Unable to load group members.");
       } finally {
@@ -128,7 +156,7 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
       }
     })();
     return () => { active = false; };
-  }, [groupId, userId, scope, loadAttempt, isFocused]);
+  }, [groupId, userId, scope, loadAttempt, isFocused, expenseId]);
 
   const included = participants.filter((member) => member.included);
   const openReview = (items: ReviewItem[], path: string) => {
@@ -186,13 +214,13 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
       let splits: { user_id: string; amount_cents: number }[];
       let items: ExpenseCreateDto["items"] = null;
       if (itemized) {
-        if (reviewItems.some((item) => !item.name.trim() || item.priceCents <= 0 || item.sharedWith.length === 0)) {
-          throw new Error("Every receipt item needs a name, positive price and at least one participant.");
+        if (!reviewItems.every(isValidReviewItem)) {
+          throw new Error("Each item needs a name and positive allocations that add up to its exact price.");
         }
         const itemTotal = reviewItems.reduce((sum, item) => sum + item.priceCents, 0);
         if (itemTotal !== totalCents) throw new Error("Receipt item total must equal the expense total.");
         const wireItems = reviewItems.map((item) => {
-          const allocations = allocateEvenly(item.priceCents, item.sharedWith);
+          const allocations = itemAllocations(item);
           return {
             name: item.name.trim(),
             price: formatCents(item.priceCents),
@@ -200,7 +228,7 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
           };
         });
         const aggregates = aggregateItemAllocations(reviewItems.map((item) => ({
-          allocations: allocateEvenly(item.priceCents, item.sharedWith).map((row) => ({ user_id: row.user_id, amount_cents: row.amount_cents })),
+          allocations: itemAllocations(item),
         })));
         splits = [...aggregates].map(([user_id, amount_cents]) => ({ user_id, amount_cents }));
         if (splits.some((split) => !groupMembers.some((member) => member.id === split.user_id))) {
@@ -222,8 +250,14 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
         category: categoryId === "food" ? "fd" : categoryId as ExpenseCreateDto["category"],
         splits: splits.map((split) => ({ user_id: split.user_id, amount: formatCents(split.amount_cents) })),
         items,
-        receipt_image_url: receiptPath ?? null,
+        ...(initial && receiptPath === hydrated?.receiptPath ? {} : { receipt_image_url: receiptPath ?? null }),
       };
+      if (initial) {
+        if (!initial.revision) throw new Error("The edit revision is unavailable. Reopen the expense.");
+        await updateExpense(initial.id, payload, initial.revision, userId);
+        if (reviewStore.getActor() === userId) setSaved(true);
+        return;
+      }
       const requestId = randomUUID();
       pendingSubmission.current = { requestId, payload };
       await postExpense(payload, requestId, userId);
@@ -247,7 +281,7 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
   const equalMode = splitMode === "equal" && !itemized;
   const displayedParticipants = useMemo(() => {
     if (itemized) {
-      const aggregate = aggregateItemAllocations(reviewItems.map((item) => ({ allocations: allocateEvenly(item.priceCents, item.sharedWith) })));
+      const aggregate = aggregateItemAllocations(reviewItems.filter(isValidReviewItem).map((item) => ({ allocations: itemAllocations(item) })));
       return participants.map((member) => ({ ...member, included: aggregate.has(member.id), amountText: aggregate.has(member.id) ? formatCents(aggregate.get(member.id)!) : "" }));
     }
     const selected = participants.filter((member) => member.included);
@@ -277,6 +311,10 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
           {retryUri ? <TouchableOpacity disabled={disabled || editLocked} onPress={() => void handleReceiptPicked(retryUri)}><Text style={styles.action}>Retry scan</Text></TouchableOpacity> : null}
         </View> : null}
         <TouchableOpacity disabled={disabled || editLocked} onPress={() => openReview(reviewItems, receiptPath ?? "")}><Text style={styles.action}>{itemized ? "Review receipt items" : "Add items manually"}</Text></TouchableOpacity>
+        {receiptPath ? <TouchableOpacity disabled={disabled || editLocked} onPress={() => Alert.alert("Remove receipt image?", "The amount and item allocations will stay on the expense.", [
+          { text: "Cancel", style: "cancel" },
+          { text: "Remove", style: "destructive", onPress: () => { setReceiptPath(undefined); setDirty(true); } },
+        ])}><Text style={styles.action}>Remove receipt image</Text></TouchableOpacity> : null}
         <View style={{ height: 22 }} />
         <DescriptionField value={desc} onChange={(value) => { if (!editLocked) { setDirty(true); setDesc(value); } }} onNotesPress={() => { if (!editLocked) setCategoryModal(true); }} />
         <SelectCategoriesModal visible={categoryModal} categories={DEFAULT_CATEGORIES} selectedId={categoryId} onSelect={(id) => { setDirty(true); setCategoryId(id); setCategoryModal(false); }} onClose={() => setCategoryModal(false)} />
@@ -301,7 +339,7 @@ function ExpenseForm({ groupId, userId }: { groupId: string; userId: string }) {
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <View style={{ height: 32 }} />
       </ScrollView>
-      <AddExpensesButton onPress={() => void submit()} disabled={disabled} label={submitting ? "Saving..." : uncertain ? "Retry Same Submission" : "Add Expense"} />
+      <AddExpensesButton onPress={() => void submit()} disabled={disabled} label={submitting ? "Saving..." : uncertain ? "Retry Same Submission" : initial ? "Save Changes" : "Add Expense"} />
     </View>
   );
 }
