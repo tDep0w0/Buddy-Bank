@@ -6,6 +6,7 @@ from app.api.deps import AuthenticatedUser, get_current_user
 from app.api.expense_guards import (
     require_create_membership,
     require_expense_owner,
+    require_group_open,
     require_read_context,
     require_write_context,
     validate_participants,
@@ -72,6 +73,7 @@ async def create_expense(
             replay = await load_replay(db, current_user.id, idempotency_key, digest)
             if replay is not None:
                 return replay
+        await require_group_open(db, expense.group_id)
         validate_participants(expense, member_ids)
         await _validate_attachment(expense.receipt_image_url, expense.group_id, current_user.id)
         result = await add_expense(expense, current_user.id, db)

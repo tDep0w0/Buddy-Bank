@@ -54,8 +54,12 @@ def receipts_client() -> TestClient:
     app = FastAPI()
     app.include_router(receipts.router, prefix="/api/receipts")
 
+    async def execute(_statement, params):
+        assert params == {"open_group_id": VALID_GROUP_ID}
+        return SimpleNamespace(scalar_one_or_none=lambda: None)
+
     async def fake_db():
-        yield object()
+        yield SimpleNamespace(execute=execute)
 
     app.dependency_overrides[get_db] = fake_db
 

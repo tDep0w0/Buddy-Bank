@@ -162,6 +162,8 @@ def require_test_database_url() -> str:
     parsed = urlparse(raw)
     host = (parsed.hostname or "").lower()
     database = parsed.path.lstrip("/")
+    if parsed.scheme not in {"postgresql", "postgresql+asyncpg"} or parsed.query or parsed.fragment:
+        pytest.fail("test DSN must be PostgreSQL without override parameters or fragments")
     if host not in LOOPBACK_HOSTS:
         pytest.fail(
             f"refusing non-loopback PostgreSQL host {host!r}; integration tests "
@@ -193,6 +195,11 @@ async def apply_sql_file(connection: asyncpg.Connection, filename: str) -> None:
 
 
 async def reset_schema(connection: asyncpg.Connection) -> None:
+    if await connection.fetchval("""
+        select exists(select 1 from information_schema.columns
+          where table_schema = 'auth' and table_name = 'users' and column_name = 'encrypted_password')
+    """):
+        pytest.fail("refusing to reset a database with a real Supabase Auth schema")
     await connection.execute("drop schema if exists public cascade")
     await connection.execute("drop schema if exists auth cascade")
     await connection.execute(SCHEMA_SQL)

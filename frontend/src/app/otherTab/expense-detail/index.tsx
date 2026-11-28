@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Colors } from "@/constants/colors";
@@ -7,48 +7,56 @@ import ItemsCard, { DetailItem } from "@/components/appTab/expense-detail/ItemCa
 import SplitBreakdownCard, { SplitRow } from "@/components/appTab/expense-detail/SplitBreakdownCard";
 import ItemDetailSheet from "@/components/appTab/expense-detail/ItemDetailSheet";
 import { getExpense, deleteExpense } from "@/services/expense";
-import { getGroupMembers } from "@/services/group";
-import { supabase } from "@/services/supabase";
+import { getGroupHeader, getGroupMembers } from "@/services/group";
 import { parseStoredMoneyToCents } from "@/services/money";
-import { canManageExpense } from "@/services/expenseFormState";
-import { useReviewActor } from "@/services/reviewStore";
+import { canManageExpense, historicalParticipantsActive } from "@/services/expenseFormState";
+import { expenseDateLabel } from "@/services/expenseDate";
+import { reviewStore, useReviewActor } from "@/services/reviewStore";
+import { createLatestRequest } from "@/services/latestRequest";
 import type { ExpenseReadDto } from "@/types/expenseApi";
 
 export default function ExpenseDetailScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const actor = useReviewActor();
+  if (!actor || typeof id !== "string") return <View style={styles.center}><Text style={styles.error}>Sign in and select an expense.</Text></View>;
+  return <ExpenseDetail key={`${actor}:${id}`} id={id} actorId={actor} />;
+}
+
+function ExpenseDetail({ id, actorId }: { id: string; actorId: string }) {
   const [expense, setExpense] = useState<ExpenseReadDto | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
-  const [actorId, setActorId] = useState("");
-  const sessionActor = useReviewActor();
+  const [readOnly, setReadOnly] = useState(true);
   const [sheetItem, setSheetItem] = useState<DetailItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
+  const latest = useRef(createLatestRequest()).current;
 
   const load = useCallback(async () => {
-    if (!id) { setError("Expense not found."); setLoading(false); return; }
+    const current = latest.start();
     try {
       setLoading(true);
       setError("");
-      const [{ data: auth }, result] = await Promise.all([supabase.auth.getUser(), getExpense(id)]);
-      if (!auth.user) throw new Error("Sign in to view this expense.");
-      setActorId(auth.user.id);
+      const result = await getExpense(id, actorId);
+      const [members, group] = await Promise.all([getGroupMembers(result.group_id, true), getGroupHeader(result.group_id)]);
+      if (!current() || reviewStore.getActor() !== actorId) return;
       setExpense(result);
-      const members = await getGroupMembers(result.group_id);
-      setNames(Object.fromEntries(members.map((member) => [member.id, member.id === auth.user!.id ? "You" : member.name])));
+      const active = new Set(members.filter((member) => member.active).map((member) => member.id));
+      setReadOnly(!!group.archived_at || !historicalParticipantsActive(result, active));
+      setNames(Object.fromEntries(members.map((member) => [member.id, member.id === actorId ? "You" : member.name])));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to load expense.");
-    } finally { setLoading(false); }
-  }, [id]);
+      if (current()) setError(cause instanceof Error ? cause.message : "Unable to load expense.");
+    } finally { if (current()) setLoading(false); }
+  }, [id, actorId, latest]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { void load(); return () => latest.invalidate(); }, [load, latest]));
 
   const remove = () => Alert.alert("Delete expense?", "This reverses the expense from group balances. This action cannot be undone.", [
     { text: "Cancel", style: "cancel" },
     { text: "Delete", style: "destructive", onPress: () => { void (async () => {
       if (!expense || deleting) return;
       setDeleting(true);
-      try { await deleteExpense(expense.id); router.back(); }
+      try { await deleteExpense(expense.id, actorId); if (reviewStore.getActor() === actorId) router.back(); }
       catch (cause) { Alert.alert("Unable to delete expense", cause instanceof Error ? cause.message : "Try again later."); }
       finally { setDeleting(false); }
     })(); } },
@@ -72,17 +80,18 @@ export default function ExpenseDetailScreen() {
     isPayer: split.user_id === expense.payer_id,
   }));
   const categoryNames: Record<string, string> = { general: "General", fd: "Food & Drink", transport: "Transport", shopping: "Shopping", entertainment: "Entertainment" };
-  const canChange = sessionActor === actorId && canManageExpense(expense.created_by, actorId);
+  const canChange = !readOnly && canManageExpense(expense.created_by, actorId);
 
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <ExpenseHero title={expense.description} payer={names[expense.payer_id] ?? "Group member"} dateStr={new Date(expense.created_at).toLocaleString()} amountCents={parseStoredMoneyToCents(expense.amount)} category={categoryNames[expense.category] ?? expense.category} />
+        <ExpenseHero title={expense.description} payer={names[expense.payer_id] ?? "Group member"} dateStr={expenseDateLabel(expense)} amountCents={parseStoredMoneyToCents(expense.amount)} category={categoryNames[expense.category] ?? expense.category} />
         {canChange ? <>
           <TouchableOpacity disabled={deleting} style={styles.delete} onPress={() => router.push({ pathname: "/otherTab/addExpense", params: { expenseId: expense.id } })}><Text style={styles.retry}>Edit expense</Text></TouchableOpacity>
           <TouchableOpacity disabled={deleting} style={styles.delete} onPress={remove}><Text style={styles.deleteText}>{deleting ? "Deleting…" : "Delete expense"}</Text></TouchableOpacity>
         </> : null}
         {!expense.created_by ? <Text style={styles.legacy}>Legacy expense: ownership is unknown, so it cannot be changed.</Text> : null}
+        {expense.created_by && readOnly ? <Text style={styles.legacy}>Read-only history: this group is archived or a participant has left.</Text> : null}
         <ItemsCard items={items} receiptPath={expense.receipt_image_url} groupId={expense.group_id} onPressItem={setSheetItem} />
         <SplitBreakdownCard rows={splits} />
       </ScrollView>

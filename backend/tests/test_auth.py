@@ -178,6 +178,21 @@ def test_unauthenticated_receipt_request_rejected_before_signing(
     ai_mock.assert_not_called()
 
 
+def test_archived_receipt_draft_rejected_before_signing(receipts_client, patch_supabase, monkeypatch):
+    from fastapi import HTTPException
+
+    patch_supabase(lambda token: _valid_supabase_response())
+    monkeypatch.setattr(receipts, "is_group_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(receipts, "is_receipt_attached", AsyncMock(return_value=False))
+    monkeypatch.setattr(receipts, "require_group_open", AsyncMock(side_effect=HTTPException(409, "Archived")))
+    signer = Mock()
+    monkeypatch.setattr(receipts, "create_receipt_signed_url", signer)
+    suffix = f"group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}"
+    assert receipts_client.get(f"/api/receipts/signed-url?{suffix}&draft=true", headers=AUTH_HEADERS).status_code == 409
+    assert receipts_client.post(f"/api/receipts/?{suffix}&include_date=true", headers=AUTH_HEADERS).status_code == 409
+    signer.assert_not_called()
+
+
 def test_authenticated_receipt_request_reaches_ai(
     receipts_client, patch_supabase, monkeypatch
 ):

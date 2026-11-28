@@ -43,7 +43,7 @@ SPLIT_ITEM_B = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 SPLIT_ITEM_C = uuid.UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
 
-async def _seed_identity(conn: asyncpg.Connection) -> None:
+async def _seed_identity(conn: asyncpg.Connection, *, legacy_group: bool = True) -> None:
     await conn.executemany(
         "insert into auth.users (id, email) values ($1, $2)",
         [(user_id, f"{user_id}@example.com") for user_id in (A, B, C)],
@@ -52,9 +52,10 @@ async def _seed_identity(conn: asyncpg.Connection) -> None:
         'insert into public."user" (id, username, realname) values ($1, $2, $3)',
         [(A, "alice", "Alice"), (B, "bob", "Bob"), (C, "carol", "Carol")],
     )
-    await conn.execute(
-        'insert into public."group" (id, name) values ($1, $2)', GROUP, "Trip"
-    )
+    if legacy_group:
+        await conn.execute(
+            'insert into public."group" (id, name) values ($1, $2)', GROUP, "Trip"
+        )
 
 
 async def _seed_members(conn: asyncpg.Connection) -> None:
@@ -65,13 +66,23 @@ async def _seed_members(conn: asyncpg.Connection) -> None:
     )
 
 
-async def _setup_post_migration(conn: asyncpg.Connection) -> None:
+async def _setup_post_migration(conn: asyncpg.Connection, *, through_009: bool = False) -> None:
     await apply_sql_file(conn, "001_add_expense_created_by.sql")
     await apply_sql_file(conn, "002_expense_money_numeric.sql")
     await apply_sql_file(conn, "003_protect_financial_history_on_account_deletion.sql")
+    from tests.integration.test_storage_hardening import _ensure_roles_and_storage_stub
+    await _ensure_roles_and_storage_stub(conn)
+    await apply_sql_file(conn, "004_expense_rls_grants_proposal.sql")
+    await apply_sql_file(conn, "005_harden_rpcs.sql")
+    await apply_sql_file(conn, "006_private_receipt_storage.sql")
     await apply_sql_file(conn, "007_settlements.sql")
     await _seed_identity(conn)
     await _seed_members(conn)
+    await apply_sql_file(conn, "009_expense_create_requests.sql")
+    if through_009:
+        return
+    await apply_sql_file(conn, "010_expense_occurrence_date.sql")
+    await apply_sql_file(conn, "011_group_lifecycle.sql")
 
 
 def _payload(

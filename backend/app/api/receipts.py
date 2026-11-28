@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import AuthenticatedUser, get_current_user
+from app.api.expense_guards import require_group_open
 from app.db.deps import get_db
 from app.db.models import Expense, UserGroup
 from app.services.ai_service import analyze_receipt
@@ -23,7 +24,7 @@ async def is_group_member(
 ) -> bool:
     result = await db.execute(
         select(UserGroup.user_id).where(
-            UserGroup.group_id == group_id, UserGroup.user_id == user_id
+            UserGroup.group_id == group_id, UserGroup.user_id == user_id, UserGroup.active
         )
     )
     return result.scalar_one_or_none() is not None
@@ -75,6 +76,8 @@ async def get_receipt_signed_url(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Receipt is not attached to an expense in this group.",
         )
+    if not attached:
+        await require_group_open(db, group_id)
     signed_url = await run_in_threadpool(
         create_receipt_signed_url,
         validated_path,
@@ -89,6 +92,7 @@ async def get_receipt_signed_url(
 async def get_receipt_analysis(
     group_id: uuid.UUID,
     path: str,
+    include_date: bool = False,
     _current_user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -99,6 +103,7 @@ async def get_receipt_analysis(
     """
 
     validated_path = await _authorize(db, _current_user, group_id, path)
+    await require_group_open(db, group_id)
     signed_url = await run_in_threadpool(
         create_receipt_signed_url,
         validated_path,
@@ -106,4 +111,6 @@ async def get_receipt_analysis(
         SIGNED_URL_TTL_SECONDS,
         _current_user.id,
     )
+    if include_date:
+        return await run_in_threadpool(analyze_receipt, signed_url, include_date=True)
     return await run_in_threadpool(analyze_receipt, signed_url)

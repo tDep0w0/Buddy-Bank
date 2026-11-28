@@ -5,7 +5,9 @@ type Group = {
   id: string;
   name: string;
   status: string;
-  amount?: number;
+  amount?: number | string;
+  image_url?: string | null;
+  archived_at?: string | null;
   type: "group" | "friend";
 };
 
@@ -33,10 +35,11 @@ export default function GroupRow({ group, onPress, }: { group: Group; onPress: (
     <TouchableOpacity onPress={onPress} style={styles.card}>
       <Image
         style={[styles.avatar, { borderRadius: avatarRadius }]}
-        source={avatarSource}
+        source={group.image_url && /^https?:\/\//.test(group.image_url) ? { uri: group.image_url } : avatarSource}
       />
       <View style={{ flex: 1 }}>
         <Text style={styles.name}>{group.name}</Text>
+        {group.archived_at ? <Text style={styles.status}>Archived</Text> : null}
         <Text style={[{ color: statusColor }, styles.status]}>{statusText}</Text>
       </View>
 

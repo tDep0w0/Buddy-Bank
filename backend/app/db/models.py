@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     Computed,
+    Date,
     DateTime,
     Double,
     Enum,
@@ -502,6 +503,7 @@ class Settlement(Base):
 
 class Expense(Base):
     __tablename__ = "expense"
+    occurred_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
     __table_args__ = (
         ForeignKeyConstraint(
             ["group_id"],
@@ -560,6 +562,7 @@ class Expense(Base):
         description: Optional[str] = None,
         receipt_image_url: Optional[str] = None,
         created_by: Optional[uuid.UUID | str] = None,
+        occurred_on: Optional[datetime.date] = None,
         id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
@@ -577,6 +580,7 @@ class Expense(Base):
         )
         self.description = description
         self.receipt_image_url = receipt_image_url
+        self.occurred_on = occurred_on
         self.created_by = (
             created_by
             if created_by is None or isinstance(created_by, uuid.UUID)
@@ -676,6 +680,7 @@ class FriendRequest(Base):
 
 class UserGroup(Base):
     __tablename__ = "user_group"
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     __table_args__ = (
         ForeignKeyConstraint(
             ["group_id"],

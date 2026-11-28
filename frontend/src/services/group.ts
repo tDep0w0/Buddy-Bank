@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import { parseStoredMoneyToCents } from "./money";
+import { compareExpenseDates } from "./expenseDate";
 
 export async function getGroups(userId: string, query: string = "") {
   const normalized = query.trim();
@@ -8,14 +9,16 @@ export async function getGroups(userId: string, query: string = "") {
     .select(
       `
         balance,
-        group!inner (
+        group:group!user_group_group_id_fkey!inner (
           id,
           name,
-          image_url
+          image_url,
+          archived_at
         )
       `,
     )
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .eq("active", true);
   const { data, error } = await (normalized
     ? request.ilike("group.name", `%${normalized}%`)
     : request);
@@ -25,12 +28,14 @@ export async function getGroups(userId: string, query: string = "") {
   return data.flatMap(({ group, balance }) => group ? [{ ...group, balance }] : []);
 }
 
+export async function getGroupHeader(groupId: string) {
+  const { data, error } = await supabase.from("group").select("id, name, image_url, archived_at").eq("id", groupId).single();
+  if (error) throw error;
+  return data;
+}
+
 export async function getGroupInfo(groupId: string, userId: string) {
-  const groupPromise = supabase
-    .from("group")
-    .select("id, name, image_url")
-    .eq("id", groupId)
-    .single();
+  const groupPromise = getGroupHeader(groupId);
 
   const userExpensePromise = supabase
     .from("user_group")
@@ -43,9 +48,9 @@ export async function getGroupInfo(groupId: string, userId: string) {
     .select("expense")
     .eq("group_id", groupId);
 
-  const expenseFields = "id, created_at, description, amount, category, payer:user!expenses_payer_id_fkey(id, username)" as const;
+  const expenseFields = "id, created_at, description, amount, category, payer_id, payer:user!expenses_payer_id_fkey(id, username), expense_split!expense_split_expense_id_fkey(user_id)" as const;
   const expensesForGroup = () => supabase.from("expense");
-  const expensePromise = expensesForGroup().select(`${expenseFields}, created_by`)
+  const expensePromise = expensesForGroup().select(`${expenseFields}, created_by, occurred_on`)
     .eq("group_id", groupId).order("created_at", { ascending: false }).order("id");
 
   const [
@@ -60,11 +65,10 @@ export async function getGroupInfo(groupId: string, userId: string) {
     expensePromise,
   ]);
 
-  if (groupResult.error) throw groupResult.error;
   if (userExpenseResult.error) throw userExpenseResult.error;
   if (totalExpenseResult.error) throw totalExpenseResult.error;
   // Pre-001 schemas cannot identify an owner. Do not derive one from payer.
-  const ownerColumnMissing = expenseResult.error?.code === "42703" && expenseResult.error.message.includes("created_by");
+  const ownerColumnMissing = expenseResult.error?.code === "42703" && /created_by|occurred_on/.test(expenseResult.error.message);
   if (expenseResult.error && !ownerColumnMissing) throw expenseResult.error;
 
   const userExpenseCents = parseStoredMoneyToCents(String(userExpenseResult.data[0]?.expense ?? 0));
@@ -77,74 +81,29 @@ export async function getGroupInfo(groupId: string, userId: string) {
     const legacy = await expensesForGroup().select(expenseFields)
       .eq("group_id", groupId).order("created_at", { ascending: false }).order("id");
     if (legacy.error) throw legacy.error;
-    expenses = legacy.data.map((expense) => ({ ...expense, created_by: null }));
+    expenses = legacy.data.map((expense) => ({ ...expense, created_by: null, occurred_on: null }));
   }
 
   return {
-    group: groupResult.data,
+    group: groupResult,
     userExpenseCents,
     totalExpenseCents,
-    expenses,
+    expenses: expenses.sort(compareExpenseDates),
   };
 }
 
-export async function getGroupMembers(groupId: string) {
-  const { data, error } = await supabase
+export async function getGroupMembers(groupId: string, includeInactive = false) {
+  const request = supabase
     .from("user_group")
-    .select("user_id, user:user (id, username, realname, image_url)")
+    .select("user_id, active, user:user (id, username, realname, image_url)")
     .eq("group_id", groupId)
     .order("user_id");
+  const { data, error } = await (includeInactive ? request : request.eq("active", true));
   if (error) throw error;
   return (data ?? []).map((row) => ({
     id: row.user_id,
     name: row.user?.realname?.trim() || row.user?.username || "Group member",
     avatar: row.user?.image_url ?? undefined,
+    active: row.active,
   }));
-}
-
-export async function postGroup(
-  userId: string,
-  name: string,
-  imageUrl: string,
-  memberIds: string[],
-) {
-  const { data, error } = await supabase.rpc("create_group", {
-    p_creator_id: userId,
-    p_name: name,
-    p_image_url: imageUrl,
-    p_member_ids: memberIds,
-  });
-
-  if (error) throw error;
-
-  return data;
-}
-
-export async function updateGroup(
-  userId: string,
-  groupId: string,
-  name: string,
-  imageUrl: string,
-  memberIds: string[],
-) {
-  const { error } = await supabase.rpc("update_group", {
-    p_user_id: userId,
-    p_group_id: groupId,
-    p_name: name,
-    p_image_url: imageUrl,
-    p_member_ids: memberIds,
-  });
-
-  if (error) throw error;
-}
-
-/**
- * Direct group deletion is intentionally disabled. Migration 004 blocks it
- * server-side until a safe archival workflow exists; the client must fail
- * closed instead of exposing a helper that can never succeed.
- */
-export async function deleteGroup(_userId: string, _groupId: string): Promise<never> {
-  throw new Error(
-    "Group deletion is disabled until a safe archival workflow is available.",
-  );
 }

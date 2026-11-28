@@ -68,8 +68,8 @@ export function parseSettlementHistory(value: unknown): SettlementDto[] {
   return value.map(parseSettlement);
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = await getAuthHeaders(init.body !== undefined);
+async function request<T>(path: string, init: RequestInit = {}, actor?: string): Promise<T> {
+  const headers = await getAuthHeaders(init.body !== undefined, actor);
   if (!headers.Authorization) {
     throw new SettlementApiError(401, null, messageFor(401, null));
   }
@@ -117,12 +117,12 @@ export function isSettlementOutcomeUncertain(error: unknown): boolean {
   return !(error instanceof SettlementApiError) || error.status >= 500;
 }
 
-export async function getSettlementHistory(groupId: string): Promise<SettlementDto[]> {
-  const response = await request<unknown>(`/groups/${encodeURIComponent(groupId)}/settlements`);
+export async function getSettlementHistory(groupId: string, actor?: string): Promise<SettlementDto[]> {
+  const response = await request<unknown>(`/groups/${encodeURIComponent(groupId)}/settlements`, {}, actor);
   return parseSettlementHistory(response);
 }
 
-export async function postSettlement(intent: SettlementIntent): Promise<SettlementDto> {
+export async function postSettlement(intent: SettlementIntent, actor?: string): Promise<SettlementDto> {
   const cents = parseStoredMoneyToCents(intent.amount);
   if (cents <= 0) throw new Error("Settlement amount must be positive.");
   const response = await request<unknown>(`/groups/${encodeURIComponent(intent.groupId)}/settlements`, {
@@ -132,6 +132,6 @@ export async function postSettlement(intent: SettlementIntent): Promise<Settleme
       amount: intent.amount,
       idempotency_key: intent.idempotencyKey,
     }),
-  });
+  }, actor);
   return parseSettlement(response);
 }

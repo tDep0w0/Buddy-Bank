@@ -18,6 +18,7 @@ from app.db.models import (
     Expense as DBExpense,
     ExpenseSplit as DBExpenseSplit,
     ReceiptItem as DBReceiptItem,
+    UserGroup,
 )
 from app.schemas.balance import MemberExpense
 from app.schemas.expense import (
@@ -33,7 +34,7 @@ from app.services.accounting import (
     validate_expense_request,
 )
 from app.services.balance import apply_expense
-from app.services.debt import refresh_debt
+from app.services.debt import DebtBalanceInvariantError, refresh_debt
 from app.services.money import to_money
 
 
@@ -91,6 +92,7 @@ def _serialize_expense(
         description=db_expense.description or "",
         category=db_expense.category,
         created_at=db_expense.created_at,
+        occurred_on=db_expense.occurred_on,
         receipt_image_url=db_expense.receipt_image_url,
         splits=[
             ExpenseSplitRead(
@@ -126,7 +128,8 @@ def _serialize_expense(
             for item in db_items
         ],
     )
-    result.revision = hashlib.sha256(result.model_dump_json(exclude={"revision"}).encode("utf-8")).hexdigest()
+    excluded = {"revision"} | ({"occurred_on"} if result.occurred_on is None else set())
+    result.revision = hashlib.sha256(result.model_dump_json(exclude=excluded).encode("utf-8")).hexdigest()
     return result
 
 
@@ -148,6 +151,18 @@ def _contribution_from_stored(db_expense: DBExpense) -> ExpenseContribution:
         db_expense.amount,
         top_level,
     )
+
+
+async def _require_historical_participants_active(db: AsyncSession, expense: DBExpense) -> None:
+    # Reversing a settled expense could create new debt for a departed member.
+    # Freeze the record before applying deltas or deleting any allocation.
+    involved = {expense.payer_id, *(split.user_id for split in expense.expense_split),
+                *(split.user_id for item in expense.receipt_item for split in item.expense_split)}
+    active = await db.scalars(select(UserGroup.user_id).where(
+        UserGroup.group_id == expense.group_id, UserGroup.user_id.in_(involved), UserGroup.active,
+    ))
+    if set(active) != involved:
+        raise DebtBalanceInvariantError("This expense is read-only because a participant has left the group.")
 
 
 async def _persist_details(
@@ -202,6 +217,7 @@ async def add_expense(
         payer_id=expense_data.payer_id,
         group_id=expense_data.group_id,
         created_by=creator_id,
+        occurred_on=expense_data.occurred_on,
         receipt_image_url=expense_data.receipt_image_url,
         amount=to_money(contribution.amount, field="expense amount"),
         description=expense_data.description,
@@ -231,6 +247,7 @@ async def delete_expense(expense_id: uuid.UUID, db: AsyncSession) -> bool:
     if db_expense is None:
         return False
 
+    await _require_historical_participants_active(db, db_expense)
     old_contribution = _contribution_from_stored(db_expense)
     await apply_expense(
         old_contribution.group_id, old_contribution.member_expenses(sign=-1), db
@@ -264,6 +281,7 @@ async def update_expense(
     if db_expense.receipt_item and not expense_data.items:
         raise ExpenseValidationError("Keep at least one item when editing an itemized expense.")
 
+    await _require_historical_participants_active(db, db_expense)
     old_contribution = _contribution_from_stored(db_expense)
     combined_deltas: list[MemberExpense] = combine_member_expenses(
         old_contribution.member_expenses(sign=-1),
@@ -284,6 +302,8 @@ async def update_expense(
     db_expense.payer_id = expense_data.payer_id
     if "receipt_image_url" in expense_data.model_fields_set:
         db_expense.receipt_image_url = expense_data.receipt_image_url
+    if "occurred_on" in expense_data.model_fields_set:
+        db_expense.occurred_on = expense_data.occurred_on
     db_expense.amount = to_money(new_contribution.amount, field="expense amount")
     db_expense.description = expense_data.description
     db_expense.category = expense_data.category

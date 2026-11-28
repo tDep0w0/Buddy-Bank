@@ -11,7 +11,6 @@ import { Colors } from "@/constants/colors";
 import { router, useLocalSearchParams } from "expo-router";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import EditNDeleteModal from "@/components/appTab/EditNDeleteModal";
 import FriendScreenExpanButton, {
   GroupBalance,
 } from "@/components/appTab/FriendScreenExpandButton";
@@ -20,31 +19,30 @@ import ExpensesContent, {
   GroupExpense,
 } from "@/components/appTab/ExpensesContent";
 import AddExpensesButton from "@/components/appTab/AddExpenses";
-import { supabase } from "@/services/supabase";
-import { getGroupInfo } from "@/services/group";
+import { getGroupInfo, getGroupMembers } from "@/services/group";
 import { getBalances } from "@/services/balance";
 import { deleteExpense } from "@/services/expense";
 import { useReviewActor } from "@/services/reviewStore";
+import { createLatestRequest } from "@/services/latestRequest";
+import OccurrenceDatePicker from "@/components/appTab/addExpense/OccurrenceDatePicker";
 
 type GroupInfo = {
   id: string;
   name: string;
   image_url: string | null;
+  archived_at: string | null;
 };
 
 export default function GroupDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const groupId = String(id);
-  const navigation = useNavigation();
+  const { id } = useLocalSearchParams<{ id?: string }>();
   const actorId = useReviewActor();
-  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  if (!actorId || typeof id !== "string") return <View style={styles.centered}><Text style={styles.errorText}>Sign in and select a group.</Text></View>;
+  return <Detail key={`${actorId}:${id}`} groupId={id} actorId={actorId} />;
+}
 
-  const [modalVisible, setModalVisible] = useState(false);
-  const [modalPosition, setModalPosition] = useState<{ x: number; y: number }>({
-    x: 0,
-    y: 0,
-  });
-  const buttonRef = useRef<View>(null);
+function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
+  const navigation = useNavigation();
+  const latest = useRef(createLatestRequest()).current;
   const [activeTab, setActiveTab] = useState<"expenses" | "balances">(
     "expenses",
   );
@@ -53,80 +51,63 @@ export default function GroupDetail() {
   const [userExpenseCents, setUserExpenseCents] = useState(0);
   const [totalExpenseCents, setTotalExpenseCents] = useState(0);
   const [expenses, setExpenses] = useState<GroupExpense[]>([]);
+  const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set());
   const [balances, setBalances] = useState<GroupBalance[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [date, setDate] = useState<string | null>(null);
+  const archived = !!group?.archived_at;
 
   useLayoutEffect(() => {
     navigation.setOptions({
       title: group?.name ?? "Group Details",
-      headerRight: () => (
-        <View ref={buttonRef}>
-          <TouchableOpacity onPress={handleButtonPress}>
-            <Ionicons
-              name="ellipsis-vertical"
-              size={24}
-              color={Colors.primary}
-            />
-          </TouchableOpacity>
-        </View>
-      ),
+      headerRight: () => group ? <TouchableOpacity accessibilityLabel="Group members and settings" onPress={() => router.push({ pathname: "/otherTab/groupMembers", params: { id: groupId } })}>
+        <Ionicons name="people-outline" size={24} color={Colors.primary} />
+      </TouchableOpacity> : null,
     });
-  }, [navigation, group?.name]);
-
-  const handleButtonPress = () => {
-    buttonRef.current?.measure((fx, fy, width, height, px, py) => {
-      setModalPosition({ x: px - 130, y: py + height });
-    });
-    setModalVisible(true);
-  };
+  }, [navigation, group, groupId]);
 
   const fetchData = useCallback(async () => {
-    if (!groupId) return;
+    const current = latest.start();
     try {
       setError(null);
-      const { data: authData } = await supabase.auth.getUser();
-      const uid = authData.user?.id ?? null;
-      if (!uid) {
-        setError("You are not signed in.");
-        return;
-      }
-
-      const [info, balanceRows] = await Promise.all([
-        getGroupInfo(groupId, uid),
-        getBalances(groupId, uid),
+      const [info, balanceRows, members] = await Promise.all([
+        getGroupInfo(groupId, actorId),
+        getBalances(groupId, actorId),
+        getGroupMembers(groupId),
       ]);
-
-      setGroup(info.group as GroupInfo);
+      if (!current()) return;
+      setGroup(info.group);
+      setActiveIds(new Set(members.map((member) => member.id)));
       setUserExpenseCents(info.userExpenseCents);
       setTotalExpenseCents(info.totalExpenseCents);
       setExpenses((info.expenses ?? []) as GroupExpense[]);
-      setLoadedFor(uid);
       setBalances(balanceRows as GroupBalance[]);
     } catch (e: any) {
-      setError(e?.message ?? "Unable to load group.");
+      if (current()) { setGroup(null); setError(e?.message ?? "Unable to load group."); }
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [groupId]);
+  }, [groupId, actorId, latest]);
 
   const handleDeleteExpense = useCallback(
     async (expenseId: string) => {
       try {
-        await deleteExpense(expenseId);
+        await deleteExpense(expenseId, actorId);
         await fetchData();
       } catch (e: any) {
-        Alert.alert("Không thể xóa chi phí", e?.message ?? "Vui lòng thử lại.");
+        Alert.alert("Could not delete expense", e?.message ?? "Please try again.");
       }
     },
-    [fetchData],
+    [fetchData, actorId],
   );
 
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      fetchData();
-    }, [fetchData]),
+      void fetchData();
+      return () => latest.invalidate();
+    }, [fetchData, latest]),
   );
 
   if (loading) {
@@ -156,6 +137,7 @@ export default function GroupDetail() {
 
   return (
     <View style={styles.container}>
+      {archived ? <Text style={styles.tabText}>Archived · Read-only history</Text> : null}
       <View style={styles.tabContainer}>
         <TouchableOpacity
           style={[styles.tab, activeTab === "expenses" && styles.activeTab]}
@@ -192,32 +174,29 @@ export default function GroupDetail() {
             <HeaderExpenses
               expense={{ myCents: userExpenseCents, totalCents: totalExpenseCents }}
             />
+            <OccurrenceDatePicker label="Filter by purchase date" value={date} onChange={setDate} />
             <ExpensesContent
-              expenses={expenses}
-              actorId={actorId === loadedFor ? actorId : null}
+              expenses={date ? expenses.filter((expense) => expense.occurred_on === date) : expenses}
+              emptyMessage={date ? "No expenses on this purchase date." : undefined}
+              actorId={archived ? null : actorId}
+              isEditable={(expense) => activeIds.has(expense.payer_id) && expense.expense_split.every((split) => activeIds.has(split.user_id))}
               onEditExpense={(expenseId) => router.push({ pathname: "/otherTab/addExpense", params: { expenseId } })}
               onPressExpense={(expenseId) => {
-                const expense = expenses.find((e) => e.id === expenseId);
                 router.push({
                   pathname: "/otherTab/expense-detail",
-                  params: {
-                    id: expenseId,
-                    name: expense?.description ?? "",
-                    amount: String(expense?.amount ?? ""),
-                    payer: expense?.payer?.username ?? "",
-                  },
+                  params: { id: expenseId },
                 });
               }}
               onDeleteExpense={handleDeleteExpense}
             />
-            <AddExpensesButton
+            {!archived ? <AddExpensesButton
               onPress={() =>
                 router.push({
                   pathname: "/otherTab/addExpense",
                   params: { groupId },
                 })
               }
-            />
+            /> : null}
           </View>
         ) : (
           <View style={styles.balance}>
@@ -226,22 +205,6 @@ export default function GroupDetail() {
         )}
       </View>
 
-      <EditNDeleteModal
-        isVisible={modalVisible}
-        onClose={() => setModalVisible(false)}
-        onEdit={() => {
-          setModalVisible(false);
-          Alert.alert("Coming soon", "Editing groups is not available yet.");
-        }}
-        onDelete={() => {
-          setModalVisible(false);
-          Alert.alert(
-            "Group deletion disabled",
-            "Groups may contain financial history. Deletion stays disabled until a safe archival flow is available.",
-          );
-        }}
-        position={modalPosition}
-      />
     </View>
   );
 }

@@ -10,6 +10,7 @@ from app.api.expense_guards import (
     acquire_financial_group_lock,
     is_group_member,
     locked_group_member_ids,
+    require_group_open,
 )
 from app.db.deps import get_db
 from app.schemas.settlement import SettlementCreate, SettlementRead
@@ -34,12 +35,15 @@ async def create_settlement(
     group_id: uuid.UUID,
     request: SettlementCreate,
     current_user: AuthenticatedUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SettlementRead:
     await acquire_financial_group_lock(db, group_id)
     member_ids = await locked_group_member_ids(db, group_id)
     if current_user.id not in member_ids:
         raise HTTPException(status_code=403, detail="Not authorized for this group")
+    await require_group_open(db, group_id)
+    if request.lender_id not in member_ids:
+        raise HTTPException(status_code=403, detail="lender is not a member of this group")
 
     try:
         return await record_full_settlement(

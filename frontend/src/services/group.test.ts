@@ -9,7 +9,7 @@ const group = { id: "trip", name: "Summer Trip", image_url: null };
 
 function mockGroups(filteredRows: unknown[]) {
   const ilike = vi.fn(async () => ({ data: filteredRows, error: null }));
-  const eq = vi.fn(() => Object.assign(Promise.resolve({ data: [{ group, balance: 5 }, { group: null, balance: 8 }], error: null }), { ilike }));
+  const eq = vi.fn(() => Object.assign(Promise.resolve({ data: [{ group, balance: 5 }, { group: null, balance: 8 }], error: null }), { ilike, eq }));
   const select = vi.fn(() => ({ eq }));
   from.mockReturnValue({ select });
   return { select, eq, ilike };
@@ -21,8 +21,9 @@ describe("group search", () => {
   it("uses an inner relation and case-insensitive partial match", async () => {
     const { select, eq, ilike } = mockGroups([{ group, balance: 5 }]);
     await expect(getGroups("actor", "  mMeR ")).resolves.toEqual([{ ...group, balance: 5 }]);
-    expect(select).toHaveBeenCalledWith(expect.stringContaining("group!inner"));
+    expect(select).toHaveBeenCalledWith(expect.stringContaining("group:group!user_group_group_id_fkey!inner"));
     expect(eq).toHaveBeenCalledWith("user_id", "actor");
+    expect(eq).toHaveBeenCalledWith("active", true);
     expect(ilike).toHaveBeenCalledWith("group.name", "%mMeR%");
   });
 

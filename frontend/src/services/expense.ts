@@ -62,6 +62,6 @@ export function updateExpense(expenseId: string, expense: ExpenseCreateDto, revi
   }, actorId);
 }
 
-export function deleteExpense(expenseId: string): Promise<void> {
-  return request<void>(`/expenses/${encodeURIComponent(expenseId)}`, { method: "DELETE" });
+export function deleteExpense(expenseId: string, actorId?: string): Promise<void> {
+  return request<void>(`/expenses/${encodeURIComponent(expenseId)}`, { method: "DELETE" }, actorId);
 }

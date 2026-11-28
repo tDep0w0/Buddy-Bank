@@ -3,15 +3,19 @@ import ExpensesRow from "./ExpensesRow";
 import { Colors } from "@/constants/colors";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 import { canManageExpense } from "@/services/expenseFormState";
+import { expenseDay } from "@/services/expenseDate";
 
 export type GroupExpense = {
   id: string;
   created_at: string;
+  occurred_on: string | null;
   created_by: string | null;
   description: string;
   amount: number;
   category: string;
   payer: { id: string; username: string } | null;
+  payer_id: string;
+  expense_split: { user_id: string }[];
 };
 
 type Props = {
@@ -20,39 +24,15 @@ type Props = {
   actorId: string | null;
   onEditExpense?: (expenseId: string) => void;
   onDeleteExpense?: (expenseId: string) => void;
+  emptyMessage?: string;
+  isEditable?: (expense: GroupExpense) => boolean;
 };
-
-function isSameDay(a: Date, b: Date) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-function dateLabel(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(now.getDate() - 1);
-
-  if (isSameDay(d, now)) return "TODAY";
-  if (isSameDay(d, yesterday)) return "YESTERDAY";
-  return d.toLocaleDateString();
-}
-
-function timeLabel(iso: string) {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 function groupByDate(expenses: GroupExpense[]) {
   const groups: { label: string; items: GroupExpense[] }[] = [];
 
   for (const expense of expenses) {
-    const label = dateLabel(expense.created_at);
+    const label = expenseDay(expense);
     const last = groups[groups.length - 1];
     if (last && last.label === label) {
       last.items.push(expense);
@@ -64,16 +44,16 @@ function groupByDate(expenses: GroupExpense[]) {
   return groups;
 }
 
-export default function ExpensesContent({ expenses, actorId, onPressExpense, onEditExpense, onDeleteExpense }: Props) {
+export default function ExpensesContent({ expenses, actorId, onPressExpense, onEditExpense, onDeleteExpense, emptyMessage, isEditable }: Props) {
   const groups = groupByDate(expenses);
 
   if (expenses.length === 0) {
     return (
       <View style={styles.emptyContainer}>
-        <Text style={styles.empty}>No expenses yet.</Text>
-        <Text style={styles.emptyHint}>
+        <Text style={styles.empty}>{emptyMessage ?? "No expenses yet."}</Text>
+        {actorId && !emptyMessage ? <Text style={styles.emptyHint}>
           {"Tap \"Add Expense\" to start splitting bills."}
-        </Text>
+        </Text> : null}
       </View>
     );
   }
@@ -96,12 +76,12 @@ export default function ExpensesContent({ expenses, actorId, onPressExpense, onE
                 expenseInfo={{
                   name: expense.description || "(no description)",
                   amount: formatCents(parseStoredMoneyToCents(String(expense.amount))),
-                  time: timeLabel(expense.created_at),
+                  time: expense.occurred_on ? "Purchase date" : "Recorded date · purchase date unknown",
                   payer: expense.payer?.username ?? "Unknown",
                 }}
                 onPress={() => onPressExpense(expense.id)}
-                onEdit={canManageExpense(expense.created_by, actorId) && onEditExpense ? () => onEditExpense(expense.id) : undefined}
-                onDelete={canManageExpense(expense.created_by, actorId) && onDeleteExpense ? () => onDeleteExpense(expense.id) : undefined}
+                onEdit={canManageExpense(expense.created_by, actorId) && isEditable?.(expense) && onEditExpense ? () => onEditExpense(expense.id) : undefined}
+                onDelete={canManageExpense(expense.created_by, actorId) && isEditable?.(expense) && onDeleteExpense ? () => onDeleteExpense(expense.id) : undefined}
               />
               {index < group.items.length - 1 && (
                 <View style={styles.separatorLine} />

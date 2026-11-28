@@ -47,7 +47,7 @@ async def get_friend_financial_summary(
               join public.user_group member on member.group_id = self.group_id
               join friends f on f.id = member.user_id
               join public."group" g on g.id = self.group_id
-             where self.user_id = :actor
+             where self.user_id = :actor and self.active and member.active
         )
         select f.id, u.username, u.realname, u.image_url, s.id as group_id, s.name,
                d.borrower_id = :actor as actor_owes, d.amount::numeric as amount

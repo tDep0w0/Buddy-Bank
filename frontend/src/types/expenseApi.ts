@@ -9,6 +9,7 @@ export type ExpenseCreateDto = {
   group_id: string;
   /** Durable private-storage object path, never a signed or public URL. */
   receipt_image_url?: string | null;
+  occurred_on?: string | null;
   amount: string;
   description: string;
   category: "general" | "fd" | "transport" | "shopping" | "entertainment";
@@ -38,6 +39,7 @@ export type ExpenseReadDto = {
   group_id: string;
   created_by: string | null;
   receipt_image_url: string | null;
+  occurred_on?: string | null;
   amount: string;
   description: string;
   category: ExpenseCreateDto["category"];

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { canManageExpense, hydrateExpense, isValidReviewItem, itemAllocations } from "./expenseFormState";
+import { canManageExpense, historicalParticipantsActive, hydrateExpense, isValidReviewItem, itemAllocations, refreshParticipants } from "./expenseFormState";
 import type { ExpenseReadDto } from "../types/expenseApi";
 
 const split = (user_id: string, amount: string) => ({ id: user_id, expense_id: "expense", receipt_item_id: null, user_id, amount, created_at: "2026-11-01" });
@@ -25,4 +25,16 @@ it("never substitutes payer for owner or gives unknown owners actions", () => {
   expect(canManageExpense(expense.created_by, "payer")).toBe(false);
   expect(canManageExpense(null, "payer")).toBe(false);
   expect(canManageExpense(null, null)).toBe(false);
+});
+
+it("keeps edited dates, allocations and selections independent of refreshed membership", () => {
+  const hydrated = hydrateExpense({ ...expense, occurred_on: "2024-02-29" });
+  const refreshed = refreshParticipants(hydrated.participants, [{ id: "alice", name: "Alice" }, { id: "carol", name: "Carol" }], false);
+  expect(hydrated.occurredOn).toBe("2024-02-29");
+  expect(refreshed.map(({ id, amountText, included }) => [id, amountText, included])).toEqual([
+    ["alice", "12.00", true], ["carol", "", false], ["bob", "6.00", true],
+  ]);
+  expect(historicalParticipantsActive(expense, new Set(["payer", "alice", "carol"]))).toBe(false);
+  expect(historicalParticipantsActive(expense, new Set(["payer", "alice", "bob"]))).toBe(true);
+  expect(hydrateExpense(expense).occurredOn).toBeNull();
 });

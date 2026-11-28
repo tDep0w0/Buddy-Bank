@@ -9,9 +9,10 @@ type Group = {
   id: string;
   name: string;
   status: "You are owed" | "You owe" | "Settled up";
-  amount?: number;
+  amount?: string;
   type: "group" | "friend"; 
   image_url?: string | null;
+  archived_at?: string | null;
 };
 
 type Props = {

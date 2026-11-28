@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.postgres_integration, pytest.mark.asyncio]
 async def test_summary_discloses_only_direct_current_debts_in_shared_groups(pg, session_factory):
     await _setup_post_migration(pg)
     second, unshared = uuid4(), uuid4()
-    await pg.executemany('insert into public."group" (id,name) values ($1,$2)', [(second, "Weekend"), (unshared, "Unrelated")])
+    await pg.executemany('insert into public."group" (id,name,ownership_unresolved) values ($1,$2,true)', [(second, "Weekend"), (unshared, "Unrelated")])
     await pg.executemany("insert into user_group (group_id,user_id) values ($1,$2)", [(second, A), (second, B), (unshared, B)])
     await pg.execute("insert into friend (user1_id,user2_id) values ($1,$2)", A, B)
     await pg.execute("""

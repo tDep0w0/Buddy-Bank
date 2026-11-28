@@ -7,7 +7,7 @@ import pytest_asyncio
 
 from app.api import expenses
 from app.services.expense_requests import ExpenseRequestConflict
-from tests.integration.conftest import apply_sql_file, make_expense_client
+from tests.integration.conftest import make_expense_client
 from tests.integration.test_postgres_concurrency import A, B, _balances, _payload, _setup_post_migration
 
 pytestmark = [pytest.mark.postgres_integration, pytest.mark.asyncio]
@@ -16,10 +16,6 @@ pytestmark = [pytest.mark.postgres_integration, pytest.mark.asyncio]
 @pytest_asyncio.fixture
 async def create_requests(pg):
     await _setup_post_migration(pg)
-    for role in ("anon", "authenticated", "service_role"):
-        if not await pg.fetchval("select exists(select from pg_roles where rolname = $1)", role):
-            await pg.execute(f"create role {role}")
-    await apply_sql_file(pg, "009_expense_create_requests.sql")
     return pg
 
 

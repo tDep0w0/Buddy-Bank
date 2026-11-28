@@ -25,10 +25,16 @@ export function canManageExpense(creator: string | null | undefined, actor: stri
   return Boolean(creator && actor && creator === actor);
 }
 
+export function historicalParticipantsActive(expense: Pick<ExpenseReadDto, "payer_id" | "splits" | "items">, active: ReadonlySet<string>) {
+  return active.has(expense.payer_id) && expense.splits.every((split) => active.has(split.user_id)) &&
+    expense.items.every((item) => item.splits.every((split) => active.has(split.user_id)));
+}
+
 export function hydrateExpense(expense: ExpenseReadDto) {
   return {
     amount: formatCents(parseStoredMoneyToCents(expense.amount)),
     description: expense.description,
+    occurredOn: expense.occurred_on ?? null,
     payer: expense.payer_id,
     category: expense.category === "fd" ? "food" : expense.category,
     receiptPath: expense.receipt_image_url ?? undefined,

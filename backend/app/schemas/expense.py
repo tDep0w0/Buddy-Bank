@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 import uuid
 from decimal import Decimal
 from typing import Any, Optional
@@ -74,6 +75,16 @@ class ExpenseCreate(BaseModel):
     group_id: uuid.UUID
     # Durable private-storage object path, never a signed or public URL.
     receipt_image_url: Optional[str] = None
+    occurred_on: datetime.date | None = None
+
+    @field_validator("occurred_on", mode="before")
+    @classmethod
+    def validate_occurrence_date(cls, value):
+        if value is None or type(value) is datetime.date:
+            return value
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("Occurrence date must be YYYY-MM-DD")
+        return datetime.date.fromisoformat(value)
     amount: Decimal
     description: str = Field(min_length=1)
     category: ExpenseCategory
@@ -168,6 +179,7 @@ class ExpenseRead(BaseModel):
     group_id: uuid.UUID
     created_by: Optional[uuid.UUID] = None
     receipt_image_url: Optional[str] = None
+    occurred_on: datetime.date | None = None
     amount: Decimal
     description: str
     category: ExpenseCategory

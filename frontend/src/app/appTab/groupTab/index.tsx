@@ -1,5 +1,5 @@
 // app/appTab/groupTab/index.tsx
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator, Pressable } from "react-native";
 import { Colors } from "../../../constants/colors";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,21 +9,28 @@ import { router } from "expo-router";
 import AddGroupsButton from "@/components/appTab/AddGroupsButton";
 import GroupScreenExpanButton from "@/components/appTab/GroupScreenExpandButton";
 
-import { supabase } from '@/services/supabase';
 import { getGroups } from "@/services/group";
 import { createLatestRequest } from "@/services/latestRequest";
+import { useReviewActor } from "@/services/reviewStore";
+import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 
 type GroupListItem = {
   id: string;
   name: string;
   status: "You are owed" | "You owe" | "Settled up";
-  amount?: number;
+  amount?: string;
   type: "group";
   image_url?: string | null;
+  archived_at: string | null;
 };
 
 export default function GroupTab() {
-  const [userId, setUserId] = useState<string | null>(null);
+  const actor = useReviewActor();
+  if (!actor) return <View style={styles.container}><Pressable onPress={() => router.replace("/authTab/login")}><Text style={styles.retry}>Sign in to view groups</Text></Pressable></View>;
+  return <GroupList key={actor} userId={actor} />;
+}
+
+function GroupList({ userId }: { userId: string }) {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -31,42 +38,13 @@ export default function GroupTab() {
   const hasLoadedRef = useRef(false);
   const [groups, setGroups] = useState<GroupListItem[]>([]);
   const [error, setError] = useState("");
+  const [archived, setArchived] = useState(false);
   const latest = useRef(createLatestRequest()).current;
 
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const { data, error } = await supabase.auth.getUser();
-      if (!mounted) return;
-      if (error) {
-        if (!data.user) { router.replace("/authTab/login"); return; }
-        setError("Unable to check your session. Please sign in again.");
-        setLoading(false);
-        return;
-      }
-
-      const uid = data.user?.id ?? null;
-      setUserId(uid);
-
-      if (!uid) {
-        // If not logged in (no session), redirect to login (or let the global listener handle it)
-        router.replace("/authTab/login");
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const mapToUi = useCallback((rows: { id: string; name: string; image_url?: string | null; balance: number }[]): GroupListItem[] => {
+  const mapToUi = useCallback((rows: Awaited<ReturnType<typeof getGroups>>): GroupListItem[] => {
     return rows.map((r) => {
-      if (r.balance > 0) {
-        return { id: r.id, name: r.name, image_url: r.image_url ?? null, status: "You are owed", amount: r.balance, type: "group" };
-      }
-      if (r.balance < 0) {
-        return { id: r.id, name: r.name, image_url: r.image_url ?? null, status: "You owe", amount: Math.abs(r.balance), type: "group" };
-      }
-      return { id: r.id, name: r.name, image_url: r.image_url ?? null, status: "Settled up", type: "group" };
+      const cents = parseStoredMoneyToCents(String(r.balance));
+      return { ...r, status: cents > 0 ? "You are owed" : cents < 0 ? "You owe" : "Settled up", amount: formatCents(Math.abs(cents)), type: "group" };
     });
   }, []);
 
@@ -102,6 +80,7 @@ export default function GroupTab() {
       return () => { clearTimeout(timer); latest.invalidate(); };
     }, [userId, search, fetchGroups, latest])
   );
+  const shown = groups.filter((group) => !!group.archived_at === archived);
 
   return (
     <View style={styles.container}>
@@ -128,6 +107,13 @@ export default function GroupTab() {
         />
       </View>
       <View style={styles.separatorLine} />
+      <View style={styles.actions}>
+        {[false, true].map((value) => <Pressable key={String(value)} accessibilityRole="button"
+          accessibilityState={{ selected: archived === value }} onPress={() => setArchived(value)}>
+          <Text style={archived === value ? styles.retry : styles.updating}>{value ? "Archived" : "Active"}</Text>
+        </Pressable>)}
+        <Pressable onPress={() => router.push("/otherTab/groupInvitations")}><Text style={styles.retry}>Invitations</Text></Pressable>
+      </View>
 
       {loading ? (
         <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 16 }} />
@@ -136,9 +122,9 @@ export default function GroupTab() {
           {updating ? <Text style={styles.updating}>Updating…</Text> : null}
           {error ? <Text accessibilityRole="alert" style={styles.updating}>{error}</Text> : null}
           {error && userId ? <Pressable onPress={() => void fetchGroups()}><Text style={styles.retry}>Retry</Text></Pressable> : null}
-          {!error && !updating && search.trim() && !groups.length ? <Text style={styles.updating}>No matching groups.</Text> : null}
+          {!error && !updating && !shown.length ? <Text style={styles.updating}>{search.trim() ? "No matching groups." : archived ? "No archived groups." : "No active groups."}</Text> : null}
           <GroupScreenExpanButton
-            groups={groups}
+            groups={shown}
             refreshing={refreshing}
             onRefresh={() => fetchGroups(true)}
           />
@@ -180,4 +166,5 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   retry: { color: Colors.primary, paddingVertical: 8 },
+  actions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
 });

@@ -14,9 +14,9 @@ import * as Crypto from "expo-crypto";
 import DebtDetailElement from "@/components/appTab/DebtDetailElement";
 import { Colors } from "@/constants/colors";
 import { getBalances } from "@/services/balance";
-import { getGroupMembers } from "@/services/group";
+import { getGroupHeader, getGroupMembers } from "@/services/group";
 import { getDebts, getLegacyPaidDebts, type LegacyPaidDebt, type OutstandingDebt } from "@/services/debt";
-import { supabase } from "@/services/supabase";
+import { reviewStore, useReviewActor } from "@/services/reviewStore";
 import { formatCents, parseStoredMoneyToCents, createSubmissionGate } from "@/services/money";
 import {
   canRecordSettlement,
@@ -35,9 +35,14 @@ type DebtCard = {
 };
 
 export default function DebtDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const groupId = String(id ?? "");
-  const [userId, setUserId] = useState<string | null>(null);
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const actor = useReviewActor();
+  if (!actor || typeof id !== "string") return <View style={styles.container}><Text style={styles.errorText}>Sign in and select a group.</Text></View>;
+  return <DebtDetail key={`${actor}:${id}`} groupId={id} userId={actor} />;
+}
+
+function DebtDetail({ groupId, userId }: { groupId: string; userId: string }) {
+  const [archived, setArchived] = useState(true);
   const [debts, setDebts] = useState<DebtCard[]>([]);
   const [legacyPaidDebts, setLegacyPaidDebts] = useState<LegacyPaidDebt[]>([]);
   const [memberNames, setMemberNames] = useState<Record<string, string>>({});
@@ -64,22 +69,14 @@ export default function DebtDetailScreen() {
     if (showSpinner) setRefreshing(true);
     setError(null);
     try {
-      const { data, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      const currentUserId = data.user?.id;
-      if (!currentUserId) {
-        setUserId(null);
-        setError("Sign in to view this group's debts.");
-        return;
-      }
-      setUserId(currentUserId);
-
-      const [openDebts, paidDebts, balances, members] = await Promise.all([
-        getDebts(groupId, currentUserId),
-        getLegacyPaidDebts(groupId, currentUserId),
-        getBalances(groupId, currentUserId),
-        getGroupMembers(groupId),
+      const [openDebts, paidDebts, balances, members, group] = await Promise.all([
+        getDebts(groupId, userId),
+        getLegacyPaidDebts(groupId, userId),
+        getBalances(groupId, userId),
+        getGroupMembers(groupId, true),
+        getGroupHeader(groupId),
       ]);
+      setArchived(!!group.archived_at);
 
       setDebts(openDebts.map((debt) => ({
         debt,
@@ -89,28 +86,29 @@ export default function DebtDetailScreen() {
       const names: Record<string, string> = {};
       members.forEach((member) => { names[member.id] = member.name; });
       setMemberNames(names);
-      const ownBalance = balances.find((row) => row.user.id === currentUserId);
+      const ownBalance = balances.find((row) => row.user.id === userId);
       setGroupBalanceCents(ownBalance ? parseStoredMoneyToCents(String(ownBalance.balance)) : null);
     } catch (cause) {
+      setArchived(true);
       setError(cause instanceof Error ? cause.message : "Unable to load group debts.");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [groupId]);
+  }, [groupId, userId]);
 
   const loadHistory = useCallback(async () => {
     if (!groupId) return;
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      setHistory(await getSettlementHistory(groupId));
+      setHistory(await getSettlementHistory(groupId, userId));
     } catch (cause) {
       setHistoryError(cause instanceof Error ? cause.message : "Unable to load settlement history.");
     } finally {
       setHistoryLoading(false);
     }
-  }, [groupId]);
+  }, [groupId, userId]);
 
   const refreshAll = useCallback(async (showSpinner = false) => {
     await Promise.all([loadGroupData(showSpinner), loadHistory()]);
@@ -124,12 +122,13 @@ export default function DebtDetailScreen() {
   );
 
   const recordSettlement = useCallback(async (intent: SettlementIntent) => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || archived || reviewStore.getActor() !== userId) return;
     await submissionGate.current.run(async () => {
       submittingRef.current = true;
       setSubmittingKey(intent.idempotencyKey);
       try {
-        await postSettlement(intent);
+        await postSettlement(intent, userId);
+        if (reviewStore.getActor() !== userId) return;
         pendingIntent.current = null;
         Alert.alert(
           "Payment recorded",
@@ -166,11 +165,11 @@ export default function DebtDetailScreen() {
         setSubmittingKey(null);
       }
     });
-  }, [refreshAll]);
+  }, [archived, refreshAll, userId]);
 
   const confirmSettlement = useCallback((card: DebtCard) => {
     const debt = card.debt;
-    if (!userId || !canRecordSettlement(debt, userId) || confirmingRef.current || submittingRef.current) {
+    if (archived || !canRecordSettlement(debt, userId) || confirmingRef.current || submittingRef.current) {
       return;
     }
     const amount = formatCents(card.cents);
@@ -202,7 +201,7 @@ export default function DebtDetailScreen() {
       ],
       { cancelable: true, onDismiss: () => { confirmingRef.current = false; } },
     );
-  }, [groupId, memberNames, recordSettlement, userId]);
+  }, [archived, groupId, memberNames, recordSettlement, userId]);
 
   if (loading) {
     return (
@@ -252,7 +251,7 @@ export default function DebtDetailScreen() {
         <Text style={styles.emptyText}>You have no outstanding debts in this group.</Text>
       ) : debts.map((card) => {
         const debt = card.debt;
-        const isBorrower = !!userId && canRecordSettlement(debt, userId);
+        const isBorrower = !archived && canRecordSettlement(debt, userId);
         const amount = formatCents(card.cents);
         return (
           <DebtDetailElement

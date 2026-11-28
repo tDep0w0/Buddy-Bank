@@ -16,24 +16,23 @@ import GroupNameInput from "@/components/appTab/GroupNameInput";
 import FriendsSelector, {
   SelectableFriend,
 } from "@/components/appTab/FriendsSelector";
-import { supabase } from "@/services/supabase";
 import { getFriends } from "@/services/friend";
-import { postGroup } from "@/services/group";
+import { createGroup } from "@/services/groupManagement";
+import { useReviewActor, reviewStore } from "@/services/reviewStore";
 
-const CreateGroup = () => {
-  const [userId, setUserId] = useState<string | null>(null);
+export default function CreateGroup() {
+  const actor = useReviewActor();
+  if (!actor) return <View style={styles.container}><Text style={{ color: "white" }}>Sign in to create a group.</Text></View>;
+  return <CreateGroupForm key={actor} userId={actor} />;
+}
+
+const CreateGroupForm = ({ userId }: { userId: string }) => {
   const [groupName, setGroupName] = useState<string>("");
   const [friends, setFriends] = useState<SelectableFriend[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [loadingFriends, setLoadingFriends] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      setUserId(data.user?.id ?? null);
-    });
-  }, []);
 
   useEffect(() => {
     if (!userId) return;
@@ -84,12 +83,8 @@ const CreateGroup = () => {
 
     setSubmitting(true);
     try {
-      const groupId = await postGroup(
-        userId,
-        groupName.trim(),
-        "",
-        selectedIds,
-      );
+      const { id: groupId } = await createGroup(userId, groupName.trim(), selectedIds);
+      if (reviewStore.getActor() !== userId) return;
       router.replace({
         pathname: "/otherTab/groupDetail",
         params: { id: String(groupId) },
@@ -126,6 +121,7 @@ const CreateGroup = () => {
       <View style={styles.header}>
         <GroupNameInput value={groupName} onChange={setGroupName} />
       </View>
+      <Text style={{ color: Colors.textGray, padding: 12 }}>Selected friends will receive invitations. Only you join immediately.</Text>
 
       <View style={{ position: "relative", width: "90%", height: 75 }}>
         <Ionicons
@@ -183,5 +179,3 @@ const styles = StyleSheet.create({
     paddingLeft: "13%",
   },
 });
-
-export default CreateGroup;

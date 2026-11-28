@@ -17,7 +17,11 @@ class ExpenseRequestConflict(Exception):
 def payload_hash(expense: ExpenseCreate) -> bytes:
     # Hash the validated, normalized wire shape. Preserve list order; replay
     # sends the original payload rather than reconstructing it from UI state.
-    encoded = json.dumps(expense.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    # Preserve the pre-010 digest for historical requests with no date.
+    payload = expense.model_dump(mode="json")
+    if expense.occurred_on is None:
+        del payload["occurred_on"]
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).digest()
 
 

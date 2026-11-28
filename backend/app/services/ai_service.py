@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date
 from urllib.parse import urlparse
 
 import requests
@@ -33,9 +34,31 @@ def assert_internal_signed_url(image_url: str) -> None:
         raise ValueError("Receipt image URL is not an internal signed URL.")
 
 
-def analyze_receipt(image_url: str) -> dict:
+def structured_receipt(text: str) -> dict:
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    result = json.loads(cleaned)
+    if isinstance(result, list):
+        return {"items": result, "suggested_occurred_on": None}
+    if not isinstance(result, dict) or not isinstance(result.get("items"), list):
+        raise ValueError("Receipt analysis did not return items.")
+    candidate = result.get("suggested_occurred_on")
+    suggested = None
+    if isinstance(candidate, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", candidate):
+        try:
+            suggested = date.fromisoformat(candidate).isoformat()
+        except ValueError:
+            pass
+    return {"items": result["items"], "suggested_occurred_on": suggested}
+
+
+def analyze_receipt(image_url: str, include_date: bool = False) -> dict | list:
     assert_internal_signed_url(image_url)
 
+    prompt = 'Analyze and return ONLY valid JSON: [{"item": "NAME", "price": NUMBER}]'
+    if include_date:
+        prompt = ('Analyze and return ONLY valid JSON: {"items": [{"item": "NAME", "price": NUMBER}], '
+                  '"suggested_occurred_on": "YYYY-MM-DD" or null}. Return a date only if the purchase '
+                  'calendar date is legible and unambiguous. Do not infer it from other dates.')
     payload = {
         "model": "google/gemini-3-flash-preview",
         "messages": [
@@ -45,7 +68,7 @@ def analyze_receipt(image_url: str) -> dict:
                 "content": [
                     {
                         "type": "text",
-                        "text": 'Analyze and return ONLY valid JSON: [{"item": "NAME", "price": NUMBER}]',
+                        "text": prompt,
                     },
                     {"type": "image_url", "image_url": {"url": image_url}},
                 ],
@@ -64,4 +87,4 @@ def analyze_receipt(image_url: str) -> dict:
         raise ValueError("Receipt analysis response was redirected.")
     response.raise_for_status()
     raw_text = response.json()["choices"][0]["message"]["content"]
-    return safe_json_parse(raw_text)
+    return structured_receipt(raw_text) if include_date else safe_json_parse(raw_text)

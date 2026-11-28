@@ -16,6 +16,25 @@ def revision(result):
     return {"If-Match": f'"{result["revision"]}"'}
 
 
+async def test_calendar_date_round_trip_and_legacy_put(pg, session_factory):
+    await _setup_post_migration(pg)
+    async with make_expense_client(session_factory, A) as client:
+        legacy = await client.post("/api/expenses/", json=_payload())
+        assert legacy.status_code == 200 and legacy.json()["occurred_on"] is None
+        bad = await client.post("/api/expenses/", json={**_payload(), "occurred_on": "2024-02-29T00:00:00Z"})
+        assert bad.status_code == 422
+        created = await client.post("/api/expenses/", json={**_payload(), "occurred_on": "2024-02-29"})
+        assert created.status_code == 200 and created.json()["occurred_on"] == "2024-02-29"
+        url = f"/api/expenses/{created.json()['id']}"
+        unchanged = await client.put(url, json=_payload())
+        assert unchanged.json()["occurred_on"] == "2024-02-29"
+        changed = await client.put(url, headers=revision(unchanged.json()), json={**_payload(), "occurred_on": "2024-03-10"})
+        assert changed.status_code == 200 and changed.json()["occurred_on"] == "2024-03-10"
+        assert changed.json()["created_at"] == created.json()["created_at"]
+        assert (await client.get(url)).json()["occurred_on"] == "2024-03-10"
+        assert (await client.put(url, json={**_payload(), "occurred_on": None})).json()["occurred_on"] is None
+
+
 async def test_concurrent_owner_edits_use_locked_revision(pg, session_factory):
     await _setup_post_migration(pg)
     async with make_expense_client(session_factory, A) as alice, make_expense_client(session_factory, B) as bob:

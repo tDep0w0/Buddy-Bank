@@ -121,6 +121,9 @@ class FakeSession:
             scalar = actor if actor in self.memberships.get(group, set()) else None
             return FakeResult(scalar=scalar)
 
+        if "open_group_id" in bound:
+            return FakeResult()
+
         if "expense_context_id" in bound:
             self.query_log.append("expense_context")
             if self.context_sequence is not None:

@@ -6,6 +6,7 @@ import { randomUUID } from "expo-crypto";
 import { Colors } from "@/constants/colors";
 import { AmountHeader } from "@/components/appTab/addExpense/AmountHeader";
 import ScanReceiptButton from "@/components/appTab/addExpense/ScanReceiptButton";
+import OccurrenceDatePicker from "@/components/appTab/addExpense/OccurrenceDatePicker";
 import { DescriptionField } from "@/components/appTab/addExpense/DescriptionField";
 import { PaidByCard } from "@/components/appTab/addExpense/InfoCard";
 import { SplitBreakdown, Participant } from "@/components/appTab/addExpense/SplitBreakdown";
@@ -15,9 +16,9 @@ import { DEFAULT_CATEGORIES } from "@/constants/categories";
 import { scanReceipt } from "@/services/receipt";
 import { reviewStore, useReviewActor } from "@/services/reviewStore";
 import type { DraftScope, ReviewItem } from "@/services/receiptDrafts";
-import { canManageExpense, hydrateExpense, isValidReviewItem, itemAllocations, refreshParticipants } from "@/services/expenseFormState";
+import { canManageExpense, historicalParticipantsActive, hydrateExpense, isValidReviewItem, itemAllocations, refreshParticipants } from "@/services/expenseFormState";
 import { createLatestRequest } from "@/services/latestRequest";
-import { getGroupMembers } from "@/services/group";
+import { getGroupHeader, getGroupMembers } from "@/services/group";
 import { ExpenseApiError, getExpense, postExpense, updateExpense } from "@/services/expense";
 import { allocateEvenly, aggregateItemAllocations, createSubmissionGate, formatCents, parseMoneyToCents, validateAllocations } from "@/services/money";
 import type { ExpenseCreateDto, ExpenseReadDto } from "@/types/expenseApi";
@@ -66,6 +67,7 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
     : { actorId: userId, groupId, formId, mode: "create" }, [userId, groupId, formId, expenseId]);
   const [hydrated] = useState(() => initial ? hydrateExpense(initial) : undefined);
   const pendingReview = useRef("");
+  const pendingSuggestion = useRef<string | null | undefined>(undefined);
   const latestScan = useRef(createLatestRequest()).current;
   const memberIds = useRef<string[] | null>(null);
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
@@ -73,6 +75,8 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   const [loadError, setLoadError] = useState("");
   const [amountText, setAmountText] = useState(hydrated?.amount ?? "");
   const [desc, setDesc] = useState(hydrated?.description ?? "");
+  const [occurredOn, setOccurredOn] = useState(hydrated?.occurredOn ?? null);
+  const [suggestedDate, setSuggestedDate] = useState<string | null>(null);
   const [payerId, setPayerId] = useState(hydrated?.payer ?? "");
   const [categoryId, setCategoryId] = useState(hydrated?.category ?? "general");
   const [categoryModal, setCategoryModal] = useState(false);
@@ -123,12 +127,15 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
     let active = true;
     if (pendingReview.current) {
       const reviewed = reviewStore.take(pendingReview.current, scope);
+      const suggestion = pendingSuggestion.current;
       pendingReview.current = "";
+      pendingSuggestion.current = undefined;
       if (reviewed) {
         const totalCents = reviewed.items.reduce((sum, item) => sum + item.priceCents, 0);
         setAmountText(formatCents(totalCents));
         setReceiptPath(reviewed.receiptPath || undefined);
         setReviewItems(reviewed.items);
+        if (suggestion !== undefined) setSuggestedDate(suggestion);
         setDirty(true);
       }
     }
@@ -137,9 +144,13 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
     void (async () => {
       try {
         if (!groupId) throw new Error("A group is required to add an expense.");
-        const members = await getGroupMembers(groupId);
+        const [members, group] = await Promise.all([getGroupMembers(groupId), getGroupHeader(groupId)]);
         if (!active || reviewStore.getActor() !== userId) return;
+        if (group.archived_at) throw new Error("This group is archived and read-only.");
         if (!members.some((member) => member.id === userId)) throw new Error("You are not a member of this group.");
+        if (initial && !historicalParticipantsActive(initial, new Set(members.map((member) => member.id)))) {
+          throw new Error("This expense is read-only because a participant has left the group.");
+        }
         const previous = memberIds.current;
         const ids = members.map((member) => member.id);
         memberIds.current = ids;
@@ -156,13 +167,14 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
       }
     })();
     return () => { active = false; };
-  }, [groupId, userId, scope, loadAttempt, isFocused, expenseId]);
+  }, [groupId, userId, scope, loadAttempt, isFocused, expenseId, initial]);
 
   const included = participants.filter((member) => member.included);
-  const openReview = (items: ReviewItem[], path: string) => {
+  const openReview = (items: ReviewItem[], path: string, suggestion?: string | null) => {
     const draftId = randomUUID();
     if (reviewStore.open(draftId, { scope, items, members: people, receiptPath: path })) {
       pendingReview.current = draftId;
+      pendingSuggestion.current = suggestion;
       router.push({ pathname: "/otherTab/review-item", params: { draftId } });
     }
   };
@@ -173,7 +185,7 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
     setRetryUri(localUri);
     setScanning(true);
     try {
-      const { receiptPath: uploadedPath, items } = await scanReceipt(localUri, groupId);
+      const { receiptPath: uploadedPath, items, suggestedDate: suggestion } = await scanReceipt(localUri, groupId, userId);
       const parsedItems = items.map((item) => ({
         id: randomUUID(),
         name: item.item.trim(),
@@ -182,9 +194,9 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
       }));
       if (parsedItems.some((item) => !item.name)) throw new Error("The receipt scan returned an item without a name.");
       if (!parsedItems.length) throw new Error("No receipt items were recognized.");
-      if (!isLatest() || !navigation.isFocused()) return;
+      if (!isLatest() || !navigation.isFocused() || reviewStore.getActor() !== userId) return;
       setRetryUri("");
-      openReview(parsedItems, uploadedPath);
+      openReview(parsedItems, uploadedPath, suggestion);
     } catch (cause) {
       if (isLatest()) setReceiptError(cause instanceof Error ? cause.message : "Receipt analysis failed.");
     } finally {
@@ -247,6 +259,7 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
         group_id: groupId,
         amount: formatCents(totalCents),
         description: desc.trim(),
+        occurred_on: occurredOn,
         category: categoryId === "food" ? "fd" : categoryId as ExpenseCreateDto["category"],
         splits: splits.map((split) => ({ user_id: split.user_id, amount: formatCents(split.amount_cents) })),
         items,
@@ -294,8 +307,8 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
       return participants;
     }
   }, [equalMode, amountText, participants, itemized, reviewItems]);
-  const disabled = loadingMembers || submitting || scanning || !!loadError || saved;
-  const editLocked = submitting || uncertain || saved;
+  const disabled = submitting || scanning || saved || (!uncertain && (loadingMembers || !!loadError));
+  const editLocked = submitting || scanning || uncertain || saved || loadingMembers || !!loadError;
   return (
     <View style={styles.screen}>
       {loadingMembers ? <ActivityIndicator color={Colors.primary} style={{ marginTop: 20 }} /> : null}
@@ -303,6 +316,10 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
       {loadError ? <TouchableOpacity onPress={() => setLoadAttempt((attempt) => attempt + 1)}><Text style={styles.action}>Retry group members</Text></TouchableOpacity> : null}
       {membershipNotice ? <Text accessibilityRole="alert" style={styles.error}>{membershipNotice}</Text> : null}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <OccurrenceDatePicker value={occurredOn} disabled={editLocked} onChange={(date) => { setOccurredOn(date); setSuggestedDate(null); setDirty(true); }} />
+        {suggestedDate && suggestedDate !== occurredOn ? <TouchableOpacity disabled={editLocked} onPress={() => {
+          setOccurredOn(suggestedDate); setSuggestedDate(null); setDirty(true);
+        }}><Text style={styles.action}>Use receipt date {suggestedDate} (suggested)</Text></TouchableOpacity> : null}
         <AmountHeader value={amountText} editable={!itemized && !editLocked} onAmountChange={(text) => { setAmountText(text); setDirty(true); }} />
         <View style={{ height: 12 }} />
         <ScanReceiptButton replacing={!!receiptPath || !!receiptError} onChangeReceipt={handleReceiptPicked} loading={scanning} disabled={disabled || editLocked} />
@@ -313,7 +330,7 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
         <TouchableOpacity disabled={disabled || editLocked} onPress={() => openReview(reviewItems, receiptPath ?? "")}><Text style={styles.action}>{itemized ? "Review receipt items" : "Add items manually"}</Text></TouchableOpacity>
         {receiptPath ? <TouchableOpacity disabled={disabled || editLocked} onPress={() => Alert.alert("Remove receipt image?", "The amount and item allocations will stay on the expense.", [
           { text: "Cancel", style: "cancel" },
-          { text: "Remove", style: "destructive", onPress: () => { setReceiptPath(undefined); setDirty(true); } },
+          { text: "Remove", style: "destructive", onPress: () => { setReceiptPath(undefined); setSuggestedDate(null); setDirty(true); } },
         ])}><Text style={styles.action}>Remove receipt image</Text></TouchableOpacity> : null}
         <View style={{ height: 22 }} />
         <DescriptionField value={desc} onChange={(value) => { if (!editLocked) { setDirty(true); setDesc(value); } }} onNotesPress={() => { if (!editLocked) setCategoryModal(true); }} />

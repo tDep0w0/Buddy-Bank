@@ -72,6 +72,7 @@ export type Database = {
           category: Database["public"]["Enums"]["expense_category"]
           created_at: string
           created_by: string | null
+          occurred_on: string | null
           description: string | null
           group_id: string
           id: string
@@ -229,6 +230,10 @@ export type Database = {
       }
       group: {
         Row: {
+          archived_at: string | null
+          owner_id: string | null
+          ownership_unresolved: boolean
+          owner_active: boolean
           created_at: string
           id: string
           image_url: string | null
@@ -306,6 +311,9 @@ export type Database = {
       }
       user_group: {
         Row: {
+          active: boolean
+          departed_at: string | null
+          role: "admin" | "member"
           balance: number
           expense: number
           group_id: string
