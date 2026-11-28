@@ -15,7 +15,7 @@ from app.db.deps import get_db
 from app.db.models import ExpenseCategory
 from app.main import app as main_app
 from app.schemas.expense import ExpenseRead
-from app.services.debt import DebtBalanceInvariantError, DebtRefreshConflict
+from app.services.debt import DebtBalanceInvariantError
 from app.services.money import MonetaryValueError
 
 USER_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -711,23 +711,6 @@ def test_delete_owner_calls_accounting_service(
     assert response.status_code == 204
     delete_mock.assert_awaited_once()
     assert delete_mock.await_args.args[0] == EXPENSE_ID
-
-
-def test_paid_debt_conflict_returns_409(
-    make_expenses_client, patch_supabase, monkeypatch
-):
-    patch_supabase(lambda token: _valid_supabase_response())
-    update_mock = AsyncMock(
-        side_effect=DebtRefreshConflict(GROUP_A, [(MEMBER_ID, USER_ID)])
-    )
-    monkeypatch.setattr(expenses, "update_expense", update_mock)
-
-    response = make_expenses_client(_session({GROUP_A}, GROUP_A)).put(
-        f"/api/expenses/{EXPENSE_ID}", json=_payload(), headers=AUTH_HEADERS
-    )
-
-    assert response.status_code == 409
-    assert "paid debt rows" in response.json()["detail"]
 
 
 def test_debt_balance_invariant_returns_409(

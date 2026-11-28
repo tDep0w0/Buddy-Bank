@@ -1,16 +1,15 @@
-"""Greedy debt rebuild that preserves historical paid rows.
+"""Greedy debt rebuild from balances, keeping legacy paid rows as history.
 
-This is not a settlement implementation: it only recomputes the current unpaid
-``Debt`` rows from ``user_group.balance``. Paid rows are never deleted or
-rewritten. If a recomputed obligation would reuse the primary key of a paid
-row, refresh fails before any write instead of silently discarding history.
+After migration 006, each debt row has its own identity and a partial unique
+index protects the one current unpaid obligation for a member pair. Paid rows
+remain unchanged; outstanding rows are disposable derived state.
 """
 
 from __future__ import annotations
 
 import uuid
 from decimal import Decimal
-from typing import Iterable, Sequence
+from typing import Iterable
 
 from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,26 +21,6 @@ from app.services.money import ZERO, to_money
 
 class DebtBalanceInvariantError(RuntimeError):
     """A group's stored balances do not sum to zero before debt rebuild."""
-
-
-class DebtRefreshConflict(RuntimeError):
-    """A recomputed unpaid debt collides with a preserved paid debt row."""
-
-    def __init__(
-        self,
-        group_id: uuid.UUID,
-        conflicts: Sequence[tuple[uuid.UUID, uuid.UUID]],
-    ) -> None:
-        self.group_id = group_id
-        self.conflicts = tuple(conflicts)
-        rendered = ", ".join(
-            f"borrower={borrower} lender={lender}"
-            for borrower, lender in self.conflicts
-        )
-        super().__init__(
-            "cannot rebuild debts: paid debt rows already exist for "
-            f"{rendered}; manual review is required"
-        )
 
 
 def compute_debt_obligations(
@@ -94,22 +73,6 @@ def compute_debt_obligations(
     return obligations
 
 
-def find_paid_debt_conflicts(
-    obligations: Iterable[DebtObligation], existing_debts: Iterable[Debt]
-) -> list[tuple[uuid.UUID, uuid.UUID]]:
-    """Return (borrower, lender) keys that would collide with paid rows."""
-
-    paid_keys = {
-        (debt.borrower_id, debt.lender_id)
-        for debt in existing_debts
-        if debt.is_paid
-    }
-    proposed = {
-        (obligation.borrower_id, obligation.lender_id) for obligation in obligations
-    }
-    return sorted(proposed & paid_keys, key=lambda key: (str(key[0]), str(key[1])))
-
-
 async def refresh_debt(group_id: uuid.UUID, db: AsyncSession) -> None:
     """Rebuild unpaid debt rows for one group, preserving paid history."""
 
@@ -131,12 +94,6 @@ async def refresh_debt(group_id: uuid.UUID, db: AsyncSession) -> None:
     existing = (
         await db.execute(debt_stmt, {"debt_existing_group_id": group_id})
     ).scalars().all()
-
-    conflicts = find_paid_debt_conflicts(obligations, existing)
-    if conflicts:
-        # Fail before deleting or inserting anything; get_db rolls back the
-        # surrounding expense mutation as one unit.
-        raise DebtRefreshConflict(group_id, conflicts)
 
     for debt in existing:
         if not debt.is_paid:

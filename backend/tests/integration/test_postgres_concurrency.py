@@ -24,6 +24,7 @@ from app.api import expense_guards as guards
 from tests.integration.conftest import (
     apply_sql_file,
     make_expense_client,
+    make_settlement_client,
     reset_schema,
 )
 
@@ -68,6 +69,7 @@ async def _setup_post_migration(conn: asyncpg.Connection) -> None:
     await apply_sql_file(conn, "001_add_expense_created_by.sql")
     await apply_sql_file(conn, "002_expense_money_numeric.sql")
     await apply_sql_file(conn, "003_protect_financial_history_on_account_deletion.sql")
+    await apply_sql_file(conn, "006_settlements.sql")
     await _seed_identity(conn)
     await _seed_members(conn)
 
@@ -286,7 +288,7 @@ async def test_create_update_delete_apply_single_cent_ledger(pg, session_factory
     assert await pg.fetchval("select count(*) from public.debt where is_paid = false") == 0
 
 
-async def test_paid_debt_conflict_rolls_back_every_financial_write(pg, session_factory):
+async def test_legacy_paid_debt_is_preserved_and_does_not_block_current_debt(pg, session_factory):
     await _setup_post_migration(pg)
     await pg.execute(
         "insert into public.debt "
@@ -305,13 +307,15 @@ async def test_paid_debt_conflict_rolls_back_every_financial_write(pg, session_f
             ),
         )
 
-    assert response.status_code == 409, response.text
-    assert "paid debt rows" in response.json()["detail"]
-    assert await pg.fetchval("select count(*) from public.expense") == 0
-    assert await pg.fetchval("select count(*) from public.expense_split") == 0
-    assert await _balances(pg) == {A: Decimal("0.00"), B: Decimal("0.00"), C: Decimal("0.00")}
+    assert response.status_code == 200, response.text
+    assert await pg.fetchval("select count(*) from public.expense") == 1
+    assert await pg.fetchval("select count(*) from public.expense_split") == 1
+    assert await _balances(pg) == {A: Decimal("5.00"), B: Decimal("-5.00"), C: Decimal("0.00")}
     assert await pg.fetchval(
         "select count(*) from public.debt where is_paid = true and amount = 5.00"
+    ) == 1
+    assert await pg.fetchval(
+        "select count(*) from public.debt where is_paid = false and amount = 5.00"
     ) == 1
 
 
@@ -486,3 +490,247 @@ async def test_protective_fk_blocks_account_deletion_with_financial_history(
     await pg.execute("delete from public.user_group where user_id = $1", C)
     await pg.execute("delete from auth.users where id = $1", C)
     assert await pg.fetchval('select count(*) from public."user" where id = $1', C) == 0
+
+
+def _settlement_payload(*, lender=A, amount="10.00", key=None):
+    return {
+        "lender_id": str(lender),
+        "amount": amount,
+        "idempotency_key": str(key or uuid.uuid4()),
+    }
+
+
+async def _create_debt(pg, session_factory, amount="10.00"):
+    await _setup_post_migration(pg)
+    async with make_expense_client(session_factory, A) as client:
+        result = await client.post(
+            "/api/expenses/",
+            json=_payload(amount=amount, splits=[{"user_id": str(B), "amount": amount}]),
+        )
+    assert result.status_code == 200, result.text
+    return result
+
+
+async def test_successful_full_settlement_records_history_and_zero_sum(pg, session_factory):
+    await _create_debt(pg, session_factory)
+    key = uuid.uuid4()
+
+    async with make_settlement_client(session_factory, B) as client:
+        response = await client.post(
+            f"/api/groups/{GROUP}/settlements",
+            json=_settlement_payload(key=key),
+        )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["amount"] == "10.00"
+    assert body["borrower_id"] == str(B)
+    assert body["recorded_by"] == str(B)
+    assert body["idempotency_key"] == str(key)
+    assert await _balances(pg) == {
+        A: Decimal("0.00"), B: Decimal("0.00"), C: Decimal("0.00")
+    }
+    assert await pg.fetchval("select count(*) from public.settlement") == 1
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = false") == 0
+    assert sum((await _balances(pg)).values(), Decimal("0.00")) == Decimal("0.00")
+
+    async with make_settlement_client(session_factory, C) as client:
+        history = await client.get(f"/api/groups/{GROUP}/settlements")
+    assert history.status_code == 200
+    assert [row["id"] for row in history.json()] == [body["id"]]
+
+
+async def test_settlement_requires_authenticated_borrower_and_group_membership(pg, session_factory):
+    await _create_debt(pg, session_factory)
+
+    # A is the lender, so it cannot record B's payment. The body cannot nominate
+    # a different borrower, and a nonmember cannot call the group endpoint.
+    async with make_settlement_client(session_factory, A) as lender_client:
+        lender_response = await lender_client.post(
+            f"/api/groups/{GROUP}/settlements",
+            json=_settlement_payload(),
+        )
+        spoof_response = await lender_client.post(
+            f"/api/groups/{GROUP}/settlements",
+            json={**_settlement_payload(), "borrower_id": str(B)},
+        )
+
+    outsider = uuid.UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    await pg.execute("insert into auth.users (id, email) values ($1, $2)", outsider, "out@example.com")
+    await pg.execute(
+        'insert into public."user" (id, username, realname) values ($1, $2, $3)',
+        outsider,
+        "outsider",
+        "Outsider",
+    )
+    async with make_settlement_client(session_factory, outsider) as outsider_client:
+        outsider_response = await outsider_client.post(
+            f"/api/groups/{GROUP}/settlements",
+            json=_settlement_payload(),
+        )
+
+    assert lender_response.status_code == 409
+    assert spoof_response.status_code == 422
+    assert outsider_response.status_code == 403
+    assert await pg.fetchval("select count(*) from public.settlement") == 0
+    assert await _balances(pg) == {A: Decimal("10.00"), B: Decimal("-10.00"), C: Decimal("0.00")}
+
+
+async def test_settlement_rejects_self_payment_and_invalid_amounts(pg, session_factory):
+    await _create_debt(pg, session_factory)
+    async with make_settlement_client(session_factory, B) as client:
+        self_response = await client.post(
+            f"/api/groups/{GROUP}/settlements",
+            json=_settlement_payload(lender=B),
+        )
+        invalid_responses = [
+            await client.post(f"/api/groups/{GROUP}/settlements", json=_settlement_payload(amount=amount))
+            for amount in ("0.00", "-1.00", "0.001", "NaN", "10000000000.00", 10.0)
+        ]
+
+    assert self_response.status_code == 422
+    assert all(response.status_code == 422 for response in invalid_responses)
+    assert await pg.fetchval("select count(*) from public.settlement") == 0
+    assert await _balances(pg) == {A: Decimal("10.00"), B: Decimal("-10.00"), C: Decimal("0.00")}
+
+
+async def test_settlement_idempotency_replays_and_rejects_key_reuse(pg, session_factory):
+    await _create_debt(pg, session_factory)
+    key = uuid.uuid4()
+    async with make_settlement_client(session_factory, B) as client:
+        first = await client.post(
+            f"/api/groups/{GROUP}/settlements", json=_settlement_payload(key=key)
+        )
+        replay = await client.post(
+            f"/api/groups/{GROUP}/settlements", json=_settlement_payload(key=key)
+        )
+        mismatch = await client.post(
+            f"/api/groups/{GROUP}/settlements",
+            json=_settlement_payload(amount="9.00", key=key),
+        )
+
+    assert first.status_code == replay.status_code == 200
+    assert first.json() == replay.json()
+    assert mismatch.status_code == 409
+    assert await pg.fetchval("select count(*) from public.settlement") == 1
+    assert sum((await _balances(pg)).values(), Decimal("0.00")) == Decimal("0.00")
+
+
+async def test_concurrent_full_settlement_cannot_overpay(pg, session_factory):
+    await _create_debt(pg, session_factory)
+
+    async def settle():
+        async with make_settlement_client(session_factory, B) as client:
+            return await client.post(
+                f"/api/groups/{GROUP}/settlements",
+                json=_settlement_payload(),
+            )
+
+    first, second = await __import__("asyncio").gather(settle(), settle())
+    assert sorted([first.status_code, second.status_code]) == [200, 409]
+    assert await pg.fetchval("select count(*) from public.settlement") == 1
+    assert await _balances(pg) == {A: Decimal("0.00"), B: Decimal("0.00"), C: Decimal("0.00")}
+
+
+async def test_concurrent_expense_and_settlement_share_group_lock(pg, session_factory):
+    await _create_debt(pg, session_factory)
+
+    async def settle():
+        async with make_settlement_client(session_factory, B) as client:
+            return await client.post(
+                f"/api/groups/{GROUP}/settlements",
+                json=_settlement_payload(),
+            )
+
+    async def create_expense():
+        async with make_expense_client(session_factory, A) as client:
+            return await client.post(
+                "/api/expenses/",
+                json=_payload(amount="2.00", splits=[{"user_id": str(B), "amount": "2.00"}]),
+            )
+
+    settled, created = await __import__("asyncio").gather(settle(), create_expense())
+    assert settled.status_code in (200, 409), settled.text
+    assert created.status_code == 200, created.text
+    balances = await _balances(pg)
+    assert sum(balances.values(), Decimal("0.00")) == Decimal("0.00")
+    current = await pg.fetchval("select coalesce(sum(amount), 0) from public.debt where is_paid = false")
+    assert current == (Decimal("2.00") if settled.status_code == 200 else Decimal("12.00"))
+    assert await pg.fetchval("select count(*) from public.settlement") == (1 if settled.status_code == 200 else 0)
+
+
+async def test_settlement_insert_failure_rolls_back_balances_and_debts(pg, session_factory):
+    await _create_debt(pg, session_factory)
+    await pg.execute(
+        "create function public.reject_settlement_insert() returns trigger language plpgsql as "
+        "$$ begin raise exception 'forced settlement insert failure'; end $$"
+    )
+    await pg.execute(
+        "create trigger reject_settlement before insert on public.settlement "
+        "for each row execute function public.reject_settlement_insert()"
+    )
+
+    async with make_settlement_client(session_factory, B, raise_app_exceptions=False) as client:
+        response = await client.post(
+            f"/api/groups/{GROUP}/settlements", json=_settlement_payload()
+        )
+
+    assert response.status_code == 500
+    assert await _balances(pg) == {A: Decimal("10.00"), B: Decimal("-10.00"), C: Decimal("0.00")}
+    assert await pg.fetchval("select count(*) from public.settlement") == 0
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = false") == 1
+
+
+async def test_settlement_followed_by_new_expense_and_legacy_paid_history(pg, session_factory):
+    await _setup_post_migration(pg)
+    await pg.execute(
+        "insert into public.debt (group_id, lender_id, borrower_id, amount, is_paid) "
+        "values ($1,$2,$3,5.00,true)",
+        GROUP,
+        A,
+        B,
+    )
+    async with make_expense_client(session_factory, A) as client:
+        created = await client.post(
+            "/api/expenses/", json=_payload(amount="5.00", splits=[{"user_id": str(B), "amount": "5.00"}])
+        )
+    assert created.status_code == 200, created.text
+
+    async with make_settlement_client(session_factory, B) as client:
+        settled = await client.post(
+            f"/api/groups/{GROUP}/settlements", json=_settlement_payload(amount="5.00")
+        )
+    assert settled.status_code == 200, settled.text
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = true and amount = 5.00") == 1
+    assert await pg.fetchval("select count(*) from public.settlement") == 1
+
+    async with make_expense_client(session_factory, A) as client:
+        after = await client.post(
+            "/api/expenses/", json=_payload(amount="3.00", splits=[{"user_id": str(B), "amount": "3.00"}])
+        )
+    assert after.status_code == 200, after.text
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = false and amount = 3.00") == 1
+    assert await pg.fetchval("select count(*) from public.settlement") == 1
+    assert await pg.fetchval("select count(*) from public.debt where is_paid = true") == 1
+
+
+async def test_migration_preserves_legacy_paid_debt_without_fabricating_settlement(pg):
+    await apply_sql_file(pg, "001_add_expense_created_by.sql")
+    await apply_sql_file(pg, "002_expense_money_numeric.sql")
+    await apply_sql_file(pg, "003_protect_financial_history_on_account_deletion.sql")
+    await _seed_identity(pg)
+    await _seed_members(pg)
+    await pg.execute(
+        "insert into public.debt (group_id, lender_id, borrower_id, amount, is_paid) "
+        "values ($1,$2,$3,7.25,true)",
+        GROUP,
+        A,
+        B,
+    )
+    await apply_sql_file(pg, "006_settlements.sql")
+
+    preserved = await pg.fetchrow("select amount, is_paid from public.debt where group_id = $1", GROUP)
+    assert preserved["amount"] == Decimal("7.25")
+    assert preserved["is_paid"] is True
+    assert await pg.fetchval("select count(*) from public.settlement") == 0
+    assert await pg.fetchval("select id is not null from public.debt where group_id = $1", GROUP)
