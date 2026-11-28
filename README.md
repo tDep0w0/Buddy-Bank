@@ -9,7 +9,7 @@
 - All phase branches are integrated into `main`; the final profile/avatar fixes were merged from `feat/phase4-chi-phi`.
 - SQL migrations `001`–`007` are prepared and rehearsed on disposable PostgreSQL, but **none has been applied to live Supabase**. See [`supabase/sql/README.md`](supabase/sql/README.md).
 - Public deployment, app-store publishing and account/group deletion remain deferred.
-- Local iOS Simulator launch requires a full Xcode installation; only Command Line Tools are present on the current Mac.
+- Full Xcode 27.2 is installed and selected. Expo SDK 54 needs the local Xcode 27/DeviceHub shim (see below) before iOS Simulator launch.
 
 ## Features
 
@@ -38,7 +38,7 @@
 - Python `3.12`.
 - A Supabase project and an OpenRouter API key for full E2E. Never commit keys.
 - PostgreSQL 16 (Docker is fine) for backend integration tests.
-- Full Xcode plus an iOS Simulator runtime if launching on the iOS Simulator.
+- Full Xcode plus an iOS Simulator runtime if launching on the iOS Simulator. With Xcode 27, apply the local shim described below.
 
 ## Local startup
 
@@ -124,6 +124,23 @@ Scan the QR code with Expo Go on the same Wi-Fi. Press `i` for iOS Simulator
 current dependency set; a native development build is only needed if custom
 native code is added later.
 
+#### iOS Simulator (Xcode 27)
+
+Xcode 27 replaces `Simulator.app` with `DeviceHub.app`, but Expo SDK 54 still
+looks for an app named `Simulator`. After `npm ci`, patch the local CLI copy from
+the repository root:
+
+```bash
+./scripts/patch-expo-xcode27.sh   # idempotent; patches frontend/node_modules only
+cd frontend
+EXPO_OFFLINE=1 npx expo start --ios --port 8081
+```
+
+`EXPO_OFFLINE=1` skips the Expo Go 54.0.7 upgrade prompt; installed Expo Go
+54.0.6 works with this SDK. Omit it in an interactive terminal if you want to
+install the recommended Expo Go build. Re-run the shim after every `npm ci`,
+because it only changes `frontend/node_modules`.
+
 Optional checks before a demo:
 
 ```bash
@@ -182,6 +199,6 @@ CI runs both jobs with a disposable `postgres:16-alpine` service and no Supabase
 - The SQL signup trigger is not applied live; missing profiles are bootstrapped by the backend on signup/login/profile load instead.
 - Live ledger drift (`236.00`) requires human review before `002`; the reconciliation script is prepared but not applied.
 - Migration `003` needs separate technical-lead approval; account deletion/pseudonymous identity remains a deferred design decision.
-- iOS Simulator cannot start until Xcode is installed and selected.
+- Xcode 27 requires the local Expo CLI shim; re-run it after every `npm ci`.
 - `npm audit` still reports advisories that require major SDK upgrades; none was applied.
 - No public deployment, store publishing or live financial writes are performed by this repository's CI.

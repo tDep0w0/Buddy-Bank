@@ -92,27 +92,31 @@ needed if custom native code/config plugins are added later.
 
 ### iOS Simulator
 
+This Mac has Xcode 27.2 at `/Applications/Xcode.app` with simulators available,
+but Expo SDK 54's CLI expects `Simulator.app`. Xcode 27 renamed it to
+`DeviceHub.app`, so apply the local shim after `npm ci`:
+
 ```bash
 cd frontend
-npm run ios                       # equivalent to npx expo start --ios
+npm ci
+cd ..
+./scripts/patch-expo-xcode27.sh   # idempotent; patches frontend/node_modules only
+cd frontend
+EXPO_OFFLINE=1 npx expo start --ios --port 8081
 ```
 
-This requires full Xcode and a simulator runtime. Current Mac status: only
-Command Line Tools are selected (`/Library/Developer/CommandLineTools`),
-`/Applications/Xcode.app` is absent and `xcrun simctl` is unavailable. The
-launch therefore stops with:
+`EXPO_OFFLINE=1` avoids the Expo Go 54.0.6 → 54.0.7 upgrade prompt in
+non-interactive terminals. In an interactive terminal you can omit it and accept
+the upgrade. Re-run the shim after every `npm ci`; the patch is not tracked by
+git and is reset with `node_modules`.
 
-> Xcode must be fully installed before you can continue.
-
-After installing Xcode, run:
+If `xcode-select -p` does not point at
+`/Applications/Xcode.app/Contents/Developer`, run:
 
 ```bash
 sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 xcrun simctl list devices available
-npm run ios
 ```
-
-Do not install Xcode without explicit approval; it is a large system dependency.
 
 ### Bundle-only verification (no simulator needed)
 
