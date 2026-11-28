@@ -1,21 +1,26 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Colors } from '@/constants/colors';
 import { router } from 'expo-router';
+import { formatCents } from '@/services/money';
 
 export type DetailItem = {
   id: string;
   name: string;
-  price: number;
+  priceCents: number;
   sharedWith: string[];  // ids
   sharedTag?: 'SHARED';
+  participantNames: string[];
+  allocations: { userId: string; name: string; amountCents: number }[];
 };
 
 export default function ItemsCard({
   items, onPressItem,
+  receiptImageUrl,
 }: {
   items: DetailItem[];
   onPressItem: (item: DetailItem) => void;
+  receiptImageUrl?: string | null;
 }) {
   return (
     <View style={styles.card}>
@@ -36,31 +41,23 @@ export default function ItemsCard({
             {it.sharedTag && <Text style={styles.sharedTag}>{it.sharedTag}</Text>}
           </View>
 
-          {/* Avatars demo */}
           <View style={styles.avas}>
-            {it.sharedWith.slice(0, 3).map((uid) => (
-              <Image
-                key={uid}
-                source={require('../../../../assets/images/default_ava.jpg')}
-                style={styles.ava}
-              />
-            ))}
+            {it.participantNames.slice(0, 2).map((name) => <Text key={name} style={styles.participant}>{name}</Text>)}
           </View>
 
-          <Text style={styles.price}>${it.price.toFixed(2)}</Text>
+          <Text style={styles.price}>${formatCents(it.priceCents)}</Text>
           <Text style={styles.chev}>{'›'}</Text>
         </TouchableOpacity>
       ))}
 
       <TouchableOpacity
         onPress={() => {
-          console.log('View Original Receipt (UI)');
-          router.push('/otherTab/expense-detail/view-receipt');
+          if (receiptImageUrl) router.push({ pathname: '/otherTab/expense-detail/view-receipt', params: { receiptImageUrl } });
         }}
         style={styles.viewReceipt}
       >
         <Text style={styles.receiptIcon}>🧾</Text>
-        <Text style={styles.viewText}>View Original Receipt</Text>
+        <Text style={styles.viewText}>{receiptImageUrl ? 'View Original Receipt' : 'No receipt image'}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -85,6 +82,7 @@ const styles = StyleSheet.create({
   },
   avas: { flexDirection: 'row', marginHorizontal: 10 },
   ava: { width: 18, height: 18, borderRadius: 9, marginRight: 4 },
+  participant: { color: Colors.textGray, fontSize: 11, marginRight: 4 },
   price: { color: '#fff', fontWeight: '700' },
   chev: { color: Colors.textGray, fontSize: 26, marginLeft: 6, marginTop: -4 },
   viewReceipt: {

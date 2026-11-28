@@ -2,10 +2,11 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/constants/colors';
+import { formatCents } from '@/services/money';
 
 export default function ExpenseHero({
-  title, payer, dateStr, amount,
-}: { title: string; payer: string; dateStr: string; amount: number }) {
+  title, payer, dateStr, amountCents, category,
+}: { title: string; payer: string; dateStr: string; amountCents: number; category: string }) {
   return (
     <View style={styles.card}>
       <View style={styles.iconWrap}>
@@ -13,9 +14,9 @@ export default function ExpenseHero({
       </View>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.sub}>
-        Paid by <Text style={{ color: '#fff' }}>{payer}</Text>  ·  {dateStr}
+        Paid by <Text style={{ color: '#fff' }}>{payer}</Text>  ·  {dateStr} · {category}
       </Text>
-      <Text style={styles.amount}>${amount.toFixed(2)}</Text>
+      <Text style={styles.amount}>${formatCents(amountCents)}</Text>
     </View>
   );
 }
