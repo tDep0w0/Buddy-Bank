@@ -1,9 +1,9 @@
 """Regression tests for hardened 002 preflight checks.
 
 Runs only on a disposable local PostgreSQL via ``BUDDY_BANK_TEST_DATABASE_URL``.
-Every case seeds an isolated schema, applies the report function, verifies the
-corresponding report row, then confirms that 002 fails and leaves all six
-monetary columns as ``double precision``.
+Cases seed an isolated schema, apply the report function, verify the expected
+check rows, then confirm whether 002 converts or safely leaves all six monetary
+columns as ``double precision``.
 """
 
 from __future__ import annotations
@@ -135,6 +135,102 @@ async def test_hardened_002_accepts_consistent_ledger(pg: asyncpg.Connection) ->
     types = await _money_types(pg)
     assert len(types) == len(MONEY_COLUMNS)
     assert all(value[0] == "numeric" for value in types.values())
+
+
+async def test_hardened_002_accepts_expenses_without_item_rows(
+    pg: asyncpg.Connection,
+) -> None:
+    """Missing item splits are not flags for expenses that never had items."""
+
+    await _seed_consistent_ledger(pg)
+    await pg.execute(
+        "insert into public.expense(id, group_id, payer_id, amount) "
+        "values ($1, $2, $3, 5)",
+        uuid.UUID("77777777-7777-4777-8777-777777777777"),
+        GROUP,
+        A,
+    )
+    await pg.execute(
+        "insert into public.expense_split(expense_id, receipt_item_id, user_id, amount) "
+        "values ($1, null, $2, 5)",
+        uuid.UUID("77777777-7777-4777-8777-777777777777"),
+        A,
+    )
+    await pg.execute(
+        "update public.user_group set expense = expense + 5 "
+        "where group_id = $1 and user_id = $2",
+        GROUP,
+        A,
+    )
+
+    assert await _report_checks(pg) == set()
+    await apply_sql_file(pg, "002_expense_money_numeric.sql")
+    assert all(
+        value[0] == "numeric" for value in (await _money_types(pg)).values()
+    )
+
+
+async def test_hardened_002_accepts_legacy_zero_top_level_split(
+    pg: asyncpg.Connection,
+) -> None:
+    """A zero canonical row with no item allocation is a preserved no-op."""
+
+    await _seed_consistent_ledger(pg)
+    await pg.execute(
+        "insert into public.expense_split(expense_id, receipt_item_id, user_id, amount) "
+        "values ($1, null, $2, 0)",
+        EXPENSE,
+        A,
+    )
+
+    assert await _report_checks(pg) == {"accepted_zero_top_level_split"}
+    await apply_sql_file(pg, "002_expense_money_numeric.sql")
+    assert all(
+        value[0] == "numeric" for value in (await _money_types(pg)).values()
+    )
+
+
+async def test_hardened_002_rejects_zero_top_level_split_with_item_allocation(
+    pg: asyncpg.Connection,
+) -> None:
+    """A zero canonical row backed by item allocations is not a no-op."""
+
+    await _seed_consistent_ledger(pg)
+    await pg.execute("update public.expense set amount = 12 where id = $1", EXPENSE)
+    await pg.execute("update public.receipt_item set price = 12 where id = $1", ITEM)
+    await pg.execute(
+        "update public.user_group set balance = -11, expense = 11 "
+        "where group_id = $1 and user_id = $2",
+        GROUP,
+        C,
+    )
+    await pg.execute(
+        "update public.debt set amount = 11 where group_id = $1 and is_paid = false",
+        GROUP,
+    )
+    await pg.execute(
+        "update public.expense_split set amount = 11 "
+        "where expense_id = $1 and user_id = $2",
+        EXPENSE,
+        C,
+    )
+    await pg.execute(
+        "insert into public.expense_split(expense_id, receipt_item_id, user_id, amount) "
+        "values ($1, null, $2, 0), ($1, $3, $2, 1)",
+        EXPENSE,
+        A,
+        ITEM,
+    )
+
+    checks = await _report_checks(pg)
+    assert "zero_top_level_split_with_item_allocation" in checks
+
+    with pytest.raises(
+        asyncpg.PostgresError, match="zero top-level splits have item allocations"
+    ):
+        await apply_sql_file(pg, "002_expense_money_numeric.sql")
+    await pg.execute("rollback")
+    _assert_float8(await _money_types(pg))
 
 
 @pytest.mark.parametrize(
