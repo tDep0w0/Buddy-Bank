@@ -9,6 +9,9 @@ of your project, **in order**, after the base schema (tables) already exists.
 > `007_settlements.sql` is supplied by Codex and is not committed in this repo yet.
 > See `plan/LIVE-SUPABASE-AUDIT.md` for the read-only live-state evidence behind
 > this ordering.
+> `001`–`007` migrations or the hardened RPC replacements has been applied to the
+> live Supabase project. See `plan/LIVE-SUPABASE-AUDIT.md` for the read-only
+> live-state evidence behind this ordering.
 
 ## Script index
 
@@ -26,6 +29,9 @@ of your project, **in order**, after the base schema (tables) already exists.
 | `006_private_receipt_storage.sql` | 4 | Prepared private receipts bucket, constrained object paths and scoped INSERT-only policy |
 | `reconcile_user_group_expense.sql` | pre-`002` | Separate, transactional, idempotent remediation that rebuilds derived `user_group.expense` from canonical top-level allocations only |
 | `007_settlements.sql` | 5 | Settlement migration supplied by Codex; dependency for the Phase 5 settlement decision, not yet present in this repo |
+| `006_private_receipt_storage.sql` | 4 | Private receipt storage migration owned by the parallel Phase 4 integration worktree; merge before the integrated rehearsal |
+| `007_settlements.sql` | 5 | Add offline settlement history and make unpaid debts derived rows without deleting legacy paid rows |
+| `008_account_deletion.sql` | — | Not prepared: account-retention and pseudonymous financial identity policy needs owner approval first |
 
 Each script is idempotent where possible (`CREATE OR REPLACE`,
 `DROP FUNCTION IF EXISTS`, `DROP POLICY IF EXISTS`, `CREATE OR REPLACE TRIGGER`).
@@ -104,6 +110,21 @@ Each script is idempotent where possible (`CREATE OR REPLACE`,
 10. Regenerate `frontend/src/types/database.ts` from the live database after the
    schema migrations are applied. TypeScript `number` is transport/display only;
    never use it for money arithmetic.
+6. Apply `004_expense_rls_grants_proposal.sql` only after explicit approval. It
+   assumes the backend uses a privileged (service-role) key. Capture the exact
+   pre-change grant/policy snapshot; there is no safe generic rollback.
+7. Apply `005_harden_rpcs.sql`. It can be applied before or after `004`; both
+   orders end with RPC EXECUTE granted only to `authenticated`/`service_role`.
+   Verify spoofing rejection and that legitimate create/accept/update flows
+   still work with a non-production database first.
+8. After the Phase 4 integration branch's `006_private_receipt_storage.sql` is
+   merged and rehearsed, review/apply `007_settlements.sql`, confirming the live
+   debt primary key and numeric amount preflight. It adds an independent
+   debt-row ID and a partial unique key for current unpaid obligations; legacy
+   paid rows stay in `debt` and are not guessed into `settlement` history.
+9. Regenerate `frontend/src/types/database.ts` from the live database after
+   `007` is applied. TypeScript `number` is transport/display only; never use it
+   for money arithmetic.
 
 ## Rollback notes
 

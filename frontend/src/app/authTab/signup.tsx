@@ -19,12 +19,16 @@ export default function SignupScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const handleSignUp = async () => {
-    if (!name || !userName || !email || !password || !confirmPassword) {
+    if (!name.trim() || !userName.trim() || !email.trim() || !password || !confirmPassword) {
       Alert.alert("Missing information", "Please fill in all fields.");
       return;
     }
-    if (password.length < 6) {
-      Alert.alert("Weak password", "Password must be at least 6 characters.");
+    if (password.length < 8) {
+      Alert.alert("Weak password", "Password must be at least 8 characters.");
+      return;
+    }
+    if (!/^[a-z0-9_]{3,24}$/i.test(userName.trim())) {
+      Alert.alert("Invalid username", "Use 3–24 letters, numbers or underscores.");
       return;
     }
     if (password !== confirmPassword) {
@@ -32,33 +36,34 @@ export default function SignupScreen() {
       return;
     }
 
+    if (submitting) return;
     setSubmitting(true);
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        data: {
-          full_name: name.trim(),
-          username: userName.trim(),
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: {
+            full_name: name.trim(),
+            username: userName.trim(),
+          },
         },
-      },
-    });
-    setSubmitting(false);
+      });
 
-    if (error) {
-      Alert.alert("Sign-up failed", error.message);
-      return;
-    }
-    if (data.session) {
-      // Email confirmation disabled -> session returned, go straight in.
-      router.replace("/appTab/groupTab");
-    } else {
-      // Email confirmation enabled -> no session yet.
-      Alert.alert(
-        "Check your email",
-        "Your account has been created. Please confirm your email, then log in.",
-      );
-      router.replace("/authTab/login");
+      if (error) {
+        Alert.alert("Sign-up failed", error.message);
+        return;
+      }
+      if (data.session) {
+        router.replace("/appTab/groupTab");
+      } else {
+        Alert.alert("Check your email", "Your account has been created. Please confirm your email, then log in.");
+        router.replace("/authTab/login");
+      }
+    } catch (error) {
+      Alert.alert("Sign-up failed", error instanceof Error ? error.message : "Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   };
 

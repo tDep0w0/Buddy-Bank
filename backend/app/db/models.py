@@ -409,15 +409,26 @@ class Debt(Base):
             onupdate="CASCADE",
             name="debts_lender_id_fkey",
         ),
-        PrimaryKeyConstraint("group_id", "lender_id", "borrower_id", name="debt_pkey"),
+        PrimaryKeyConstraint("id", name="debt_id_pkey"),
+        Index(
+            "debt_current_obligation_key",
+            "group_id",
+            "lender_id",
+            "borrower_id",
+            unique=True,
+            postgresql_where=text("is_paid = false"),
+        ),
     )
 
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(True), nullable=False, server_default=text("now()")
     )
-    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    lender_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    lender_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     is_paid: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
@@ -431,6 +442,7 @@ class Debt(Base):
         borrower_id: uuid.UUID | str,
         amount: Decimal,
         is_paid: bool = False,
+        id: Optional[uuid.UUID | str] = None,
         created_at: Optional[datetime.datetime] = None,
     ) -> None:
         self.group_id = (
@@ -446,6 +458,8 @@ class Debt(Base):
         )
         self.amount = amount
         self.is_paid = is_paid
+        if id is not None:
+            self.id = id if isinstance(id, uuid.UUID) else uuid.UUID(id)
         if created_at is not None:
             self.created_at = created_at
 
@@ -455,6 +469,34 @@ class Debt(Base):
     group: Mapped["Group"] = relationship("Group", back_populates="debt")
     lender: Mapped["User"] = relationship(
         "User", foreign_keys=[lender_id], back_populates="debt_lender"
+    )
+
+
+class Settlement(Base):
+    __tablename__ = "settlement"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="settlement_positive_amount_check"),
+        CheckConstraint("borrower_id <> lender_id", name="settlement_distinct_members_check"),
+        UniqueConstraint("group_id", "idempotency_key", name="settlement_idempotency_key"),
+        ForeignKeyConstraint(["group_id"], ["group.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["borrower_id"], ["user.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["lender_id"], ["user.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["recorded_by"], ["user.id"], ondelete="RESTRICT"),
+        PrimaryKeyConstraint("id", name="settlement_pkey"),
+        Index("settlement_group_created_idx", "group_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    lender_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    recorded_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(True), nullable=False, server_default=text("now()")
     )
 
 

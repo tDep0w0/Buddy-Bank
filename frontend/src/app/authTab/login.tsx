@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, StyleSheet, Image, Alert, ActivityIndicator } from "react-native";
+import { View, StyleSheet, Image, Alert, ActivityIndicator, Text, TouchableOpacity } from "react-native";
 import { router } from "expo-router";
 import { Colors } from "../../constants/colors";
 
@@ -87,6 +87,10 @@ export default function LoginScreen() {
 
       <AuthButton title={submitting ? "Please wait..." : "Login"} onPress={handleLogin} disabled={submitting} />
 
+      <TouchableOpacity onPress={() => router.push("/authTab/forgot-password")} disabled={submitting} style={{ paddingVertical: 12 }}>
+        <Text style={styles.resetLink}>Forgot password?</Text>
+      </TouchableOpacity>
+
       <GoogleAuthButton onPress={handleGoogleLogin} disabled={submitting} />
 
       {submitting ? <ActivityIndicator style={{ marginTop: 12 }} /> : null}
@@ -107,4 +111,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 24,
   },
+  resetLink: { color: Colors.primary, textAlign: "center", fontSize: 14 },
 });

@@ -22,7 +22,6 @@ from app.db.models import (
 )
 from app.services.debt import (
     DebtBalanceInvariantError,
-    DebtRefreshConflict,
     compute_debt_obligations,
     refresh_debt,
 )
@@ -245,18 +244,19 @@ def test_debt_obligations_keep_debtor_and_creditor_directions():
     ]
 
 
-def test_paid_debt_conflict_fails_before_any_write():
+def test_paid_debt_history_does_not_block_rebuilt_current_obligation():
     async def run():
         members = [_member(PAYER, Decimal("50.00")), _member(BOB, Decimal("-50.00"))]
         paid = SimpleNamespace(borrower_id=BOB, lender_id=PAYER, is_paid=True)
         session = FakeAccountingSession(members, [paid])
 
-        with pytest.raises(DebtRefreshConflict, match="paid debt rows"):
-            await refresh_debt(GROUP, session)
+        await refresh_debt(GROUP, session)
 
         assert session.deleted == []
-        assert session.added == []
-        assert session.flushes == 0
+        assert len(session.added) == 1
+        assert session.added[0].is_paid is False
+        assert session.added[0].borrower_id == BOB
+        assert session.flushes == 2
 
     asyncio.run(run())
 

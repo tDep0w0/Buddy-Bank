@@ -94,3 +94,35 @@ deletion implementation.
 
 These tests require `BUDDY_BANK_TEST_DATABASE_URL` pointing to a loopback,
 disposable test database. They do not create a production deletion endpoint.
+
+## 6. Proposed transaction and recovery boundaries (not implemented)
+
+After approval of a retained pseudonymous financial principal and retention
+schedule, implement deletion as a durable, idempotent server workflow:
+
+1. The client shows explicit destructive confirmation and requires a recent
+   credential check. The server validates the access token and recent-auth
+   time. The client never receives a service-role key.
+2. In one database transaction, create/update a deletion request keyed by Auth
+   ID, mark the identity inaccessible to application APIs, anonymize profile
+   fields and remove personal relationships. Financial references and ledger
+   rows are untouched. Commit before external Auth or Storage calls.
+3. A server worker bans the Auth identity and revokes refresh sessions. Keep the
+   request pending on failure. Once Auth is banned, the account cannot access
+   app data while retries continue.
+4. Delete user-owned avatar objects. Apply the approved ownership/retention
+   rule to group photos and receipts; never delete shared receipt evidence just
+   because its uploader requested deletion unless the approved rule requires it.
+5. Delete the Auth identity only after anonymization, financial FK checks and
+   durable recording of earlier steps. Redesign Auth-to-profile FK behavior so
+   Auth deletion cannot cascade into a retained financial identity.
+6. Retry transient Auth/Storage failures idempotently with backoff and reconcile
+   pending requests. If Auth deletion already succeeded, continue storage
+   cleanup without requiring the user's session. Do not restore profile data or
+   login access during recovery.
+
+The DB transaction cannot include Supabase Auth or Storage. A durable request
+and inaccessible/banned state form the recovery boundary. The retained
+identifier, legal basis, retention duration, and shared asset rules need
+owner/privacy approval before a migration or endpoint is prepared. This is a
+proposal only; the current app has no deletion UI or worker.
