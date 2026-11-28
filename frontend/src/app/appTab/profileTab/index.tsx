@@ -140,19 +140,26 @@ export default function ProfileTab() {
   }, [navigation, isEditing, name, username, avatar, saving]);
 
   const handleSave = async () => {
-    if (!uid || !serverProfile) return;
+    if (!uid || !serverProfile || saving) return;
+    const nameTrim = name.trim();
+    const usernameTrim = username.trim().toLowerCase();
+    if (nameTrim.length < 1 || nameTrim.length > 80) {
+      Alert.alert("Invalid name", "Name must contain between 1 and 80 characters.");
+      return;
+    }
+    if (!/^[a-z0-9_]{3,24}$/.test(usernameTrim)) {
+      Alert.alert("Invalid username", "Use 3–24 lowercase letters, numbers or underscores.");
+      return;
+    }
     try {
       setSaving(true);
 
       const payload: Partial<UserUpdate> = {};
 
-      const nameTrim = name.trim();
       if (nameTrim !== (serverProfile.realname ?? "")) {
         payload.realname = nameTrim;
       }
 
-      // Username: tương tự
-      const usernameTrim = username.trim();
       if (usernameTrim !== (serverProfile.username ?? "")) {
         payload.username = usernameTrim;
       }
@@ -176,6 +183,12 @@ export default function ProfileTab() {
         await updateUserProfile(uid, payload);
       }
 
+      const refreshed = await getUserProfile(uid);
+      setServerProfile(refreshed);
+      setEmail(refreshed.email);
+      setName(refreshed.realname ?? "");
+      setUsername(refreshed.username ?? "");
+      setAvatar(avatarFromImageUrl(refreshed.image_url));
       setIsEditing(false);
       Alert.alert("Success", "Profile updated.");
     } catch (e: any) {
@@ -294,8 +307,9 @@ export default function ProfileTab() {
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={async () => {
-                  if (!newPwd || newPwd.length < 6) {
-                    Alert.alert("Invalid", "Password must be at least 6 characters.");
+                  if (changingPwd) return;
+                  if (!newPwd || newPwd.length < 8) {
+                    Alert.alert("Invalid", "Password must be at least 8 characters.");
                     return;
                   }
                   if (newPwd !== confirmPwd) {
