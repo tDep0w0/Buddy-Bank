@@ -81,6 +81,42 @@ export default function Layout() {
       />
 
       <Stack.Screen
+        name="friendDetail"
+        options={{
+          headerShown: true,
+          title: "Friend Details",
+          headerTitleAlign: "center",
+          headerStyle: {
+            backgroundColor: Colors.background,
+          },
+          headerTitleStyle: {
+            color: "white",
+            fontSize: 18,
+            fontWeight: "600",
+          },
+          headerTintColor: Colors.primary,
+        }}
+      />
+
+      <Stack.Screen
+        name="paymentReports"
+        options={{
+          headerShown: true,
+          title: "Payment Reports",
+          headerTitleAlign: "center",
+          headerStyle: {
+            backgroundColor: Colors.background,
+          },
+          headerTitleStyle: {
+            color: "white",
+            fontSize: 18,
+            fontWeight: "600",
+          },
+          headerTintColor: Colors.primary,
+        }}
+      />
+
+      <Stack.Screen
         name="expense-detail/index"
         options={{
           headerShown: true,

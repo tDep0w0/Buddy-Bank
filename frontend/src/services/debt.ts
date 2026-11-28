@@ -1,67 +1,27 @@
-import { supabase } from "./supabase";
+import { apiRequest } from "./apiClient";
+import type { DebtEdge } from "./finance";
 
-export type DebtMember = {
-  id: string;
-  username: string;
-  image_url: string | null;
-};
-
-export type OutstandingDebt = {
+export type OutstandingDebt = DebtEdge;
+export type LegacyPaidDebt = {
   group_id: string;
   borrower_id: string;
   lender_id: string;
   amount: string;
+  borrower_name: string;
+  lender_name: string;
   created_at: string;
-  borrower: DebtMember;
-  lender: DebtMember;
 };
 
-export type LegacyPaidDebt = Omit<OutstandingDebt, "created_at">;
-
-const debtSelection = `
-  group_id,
-  borrower_id,
-  lender_id,
-  amount,
-  created_at,
-  lender:user!debts_lender_id_fkey (id, username, image_url),
-  borrower:user!debts_borrower_id_fkey (id, username, image_url)
-`;
-
-export async function getDebts(groupId: string, userId: string): Promise<OutstandingDebt[]> {
-  const { data, error } = await supabase
-    .from("debt")
-    .select(debtSelection)
-    .eq("group_id", groupId)
-    .or(`lender_id.eq.${userId},borrower_id.eq.${userId}`)
-    .eq("is_paid", false);
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    ...row,
-    amount: String(row.amount),
-    borrower: row.borrower,
-    lender: row.lender,
-  }));
+/** Authorized, per-group unpaid debts. Never read from mutable client tables. */
+export function getDebts(groupId: string, actor: string) {
+  return apiRequest<OutstandingDebt[]>(`/groups/${encodeURIComponent(groupId)}/debts`, { actor });
 }
 
-export async function getLegacyPaidDebts(groupId: string, userId: string): Promise<LegacyPaidDebt[]> {
-  const { data, error } = await supabase
-    .from("debt")
-    .select(debtSelection)
-    .eq("group_id", groupId)
-    .or(`lender_id.eq.${userId},borrower_id.eq.${userId}`)
-    .eq("is_paid", true);
-
-  if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    group_id: row.group_id,
-    borrower_id: row.borrower_id,
-    lender_id: row.lender_id,
-    amount: String(row.amount),
-    borrower: row.borrower,
-    lender: row.lender,
-  }));
+/** Legacy applied settlements are the only paid debt history the API exposes. */
+export async function getLegacyPaidDebts(groupId: string, actor: string): Promise<LegacyPaidDebt[]> {
+  const settlements = await apiRequest<LegacyPaidDebt[]>(
+    `/groups/${encodeURIComponent(groupId)}/settlements`,
+    { actor },
+  );
+  return settlements.filter((row) => typeof row.amount === "string");
 }

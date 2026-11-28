@@ -21,6 +21,13 @@ import ExpensesContent, {
 import AddExpensesButton from "@/components/appTab/AddExpenses";
 import { getGroupInfo, getGroupMembers } from "@/services/group";
 import { getBalances } from "@/services/balance";
+import { getDebts, type OutstandingDebt } from "@/services/debt";
+import {
+  getPaymentReports,
+  pendingReportCents,
+  type PaymentReportItem,
+} from "@/services/finance";
+import { canReportPayment } from "@/services/settlement";
 import { searchExpenses, type ExpenseFilters } from "@/services/expense";
 import { DEFAULT_CATEGORIES } from "@/constants/categories";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
@@ -45,7 +52,7 @@ export default function GroupDetail() {
 function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   const navigation = useNavigation();
   const latest = useRef(createLatestRequest()).current;
-  const [activeTab, setActiveTab] = useState<"expenses" | "balances">(
+  const [activeTab, setActiveTab] = useState<"expenses" | "balances" | "debts">(
     "expenses",
   );
 
@@ -55,6 +62,8 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   const [expenses, setExpenses] = useState<GroupExpense[]>([]);
   const [members, setMembers] = useState<{id: string; name: string}[]>([]);
   const [balances, setBalances] = useState<GroupBalance[]>([]);
+  const [debts, setDebts] = useState<OutstandingDebt[]>([]);
+  const [reports, setReports] = useState<PaymentReportItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<ExpenseFilters>({});
@@ -93,6 +102,7 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [activeTab, actorId, authorized, filters, groupId, pages]);
   const archived = !!group?.archived_at;
+  const pendingCents = pendingReportCents(reports, groupId);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -107,10 +117,13 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
     const current = latest.start();
     try {
       setError(null);
-      const [info, balanceRows, members] = await Promise.all([
+      const [info, balanceRows, members, openDebts, incoming, outgoing] = await Promise.all([
         getGroupInfo(groupId, actorId),
         getBalances(groupId, actorId),
         getGroupMembers(groupId, true),
+        getDebts(groupId, actorId),
+        getPaymentReports("incoming", actorId),
+        getPaymentReports("outgoing", actorId),
       ]);
       if (!current()) return;
       setGroup(info.group);
@@ -118,8 +131,15 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
       setUserExpenseCents(info.userExpenseCents);
       setTotalExpenseCents(info.totalExpenseCents);
       setBalances(balanceRows as GroupBalance[]);
+      setDebts(openDebts);
+      setReports([...incoming, ...outgoing].sort((a, b) => b.created_at.localeCompare(a.created_at)));
     } catch (e: any) {
-      if (current()) { setGroup(null); setError(e?.message ?? "Unable to load group."); }
+      if (current()) {
+        setGroup(null);
+        setDebts([]);
+        setReports([]);
+        setError(e?.message ?? "Unable to load group.");
+      }
     } finally {
       if (current()) setLoading(false);
     }
@@ -189,6 +209,20 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
             Balances
           </Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tab, activeTab === "debts" && styles.activeTab]}
+          onPress={() => setActiveTab("debts")}
+        >
+          <Text
+            style={[
+              styles.tabText,
+              activeTab === "debts" && styles.activeTabText,
+            ]}
+          >
+            Debts
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.wrapper}>
@@ -226,9 +260,43 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
               }
             /> : null}
           </View>
-        ) : (
+        ) : activeTab === "balances" ? (
           <View style={styles.balance}>
             <FriendScreenExpanButton groupId={groupId} balances={balances} />
+          </View>
+        ) : (
+          <View style={styles.balance}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/otherTab/paymentReports")}>
+              <Text style={styles.retryText}>All payment reports</Text>
+            </TouchableOpacity>
+            <Text style={styles.tabText}>
+              {pendingCents > 0
+                ? `$${formatCents(pendingCents)} reported in this group, awaiting confirmation.`
+                : "No pending payment reports in this group."}
+            </Text>
+            {debts.length === 0 ? <Text style={styles.tabText}>No outstanding debts in this group.</Text> : debts.map((debt) => {
+              const pairPending = pendingReportCents(reports, groupId, debt.lender_id, debt.borrower_id);
+              const nameOf = (id: string, fallback: string) => members.find((member) => member.id === id)?.name || fallback || "Group member";
+              const canReport = !archived && canReportPayment(debt, actorId);
+              return (
+                <TouchableOpacity
+                  key={`${debt.group_id}:${debt.borrower_id}:${debt.lender_id}`}
+                  style={styles.debtRow}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View debt between ${nameOf(debt.borrower_id, debt.borrower_name)} and ${nameOf(debt.lender_id, debt.lender_name)}`}
+                  onPress={() => router.push({ pathname: "/otherTab/debtDetail", params: { id: groupId } })}
+                >
+                  <Text style={styles.tabText}>
+                    {debt.borrower_id === actorId
+                      ? `You owe ${nameOf(debt.lender_id, debt.lender_name)}`
+                      : `${nameOf(debt.borrower_id, debt.borrower_name)} owes you`}
+                  </Text>
+                  <Text style={styles.debtAmount}>${formatCents(parseStoredMoneyToCents(debt.amount))}</Text>
+                  {pairPending > 0 ? <Text style={styles.pendingText}>${formatCents(pairPending)} pending confirmation · not applied to balances</Text> : null}
+                  <Text style={styles.retryText}>{canReport ? "Report or review payment" : "View debt details"}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         )}
       </View>
@@ -313,5 +381,22 @@ const styles = StyleSheet.create({
   balance: {
     flex: 1,
     paddingVertical: 16,
+  },
+  debtRow: {
+    backgroundColor: Colors.surface,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+  },
+  debtAmount: {
+    color: Colors.primary,
+    fontSize: 20,
+    fontWeight: "700",
+    marginTop: 4,
+  },
+  pendingText: {
+    color: Colors.textGray,
+    fontSize: 12,
+    marginTop: 6,
   },
 });

@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { router } from "expo-router";
 import { Colors } from "@/constants/colors";
 import FriendRow from "@/components/appTab/FriendRow";
 import { getFriendFinancialSummary, type FriendFinancialSummary } from "@/services/friend";
@@ -48,7 +49,10 @@ function FriendsList({ actor }: { actor: string }) {
       <Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.retry}>Retry</Text></Pressable></View> : null}
     {friends ? <FlatList
       data={filtered} keyExtractor={(friend) => friend.id}
-      renderItem={({ item }) => <FriendRow friend={item} />}
+      renderItem={({ item }) => <FriendRow
+        friend={item}
+        onPress={() => router.push({ pathname: "/otherTab/friendDetail", params: { id: item.id } })}
+      />}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={Colors.primary} />}
       ListEmptyComponent={<Text style={styles.message}>{query ? "No matching friends." : "No friends yet. Add a friend to see balances from shared groups."}</Text>}
     /> : !error ? <ActivityIndicator color={Colors.primary} /> : null}

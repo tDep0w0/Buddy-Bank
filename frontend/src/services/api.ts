@@ -25,7 +25,7 @@ export type UserSearchResult = {
   username: string;
   realname: string;
   image_url: string | null;
-  status: "friend" | "requested" | "normal";
+  status: "friend" | "pending_outgoing" | "pending_incoming" | "requested" | "normal";
 };
 
 /**

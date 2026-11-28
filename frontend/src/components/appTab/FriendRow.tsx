@@ -15,15 +15,16 @@ function BalanceLines({ you_owe, owed_to_you }: Amounts) {
   </>;
 }
 
-export default function FriendRow({ friend }: { friend: FriendFinancialSummary }) {
+export default function FriendRow({ friend, onPress }: { friend: FriendFinancialSummary; onPress?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const name = friend.realname.trim() || friend.username;
   const uri = friend.image_url?.startsWith("https://") ? friend.image_url : null;
   return <View style={styles.card}>
-    <View style={styles.row}>
-      {uri ? <Image source={{ uri }} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.name}>{name.charAt(0).toUpperCase()}</Text></View>}
+    <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s details`} onPress={onPress} style={styles.row}>
+      {uri ? <Image source={{ uri }} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text></View>}
       <View style={styles.info}><Text style={styles.name}>{name}</Text><BalanceLines {...friend} /></View>
-    </View>
+      <Text style={styles.receivable}>Details</Text>
+    </Pressable>
     {friend.groups.length > 0 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)} style={styles.disclosure}>
       <Text style={styles.receivable}>{expanded ? "Hide group breakdown" : "Show group breakdown"}</Text>
     </Pressable> : <Text style={[styles.muted, styles.disclosure]}>No shared groups</Text>}
@@ -38,6 +39,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   info: { flex: 1 },
   name: { color: "white", fontSize: 16, fontWeight: "600" },
+  avatarText: { color: Colors.background, fontSize: 18, fontWeight: "700" },
   avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: Colors.primary, alignItems: "center", justifyContent: "center" },
   payable: { color: "#ff8f8f" },
   receivable: { color: Colors.primary },

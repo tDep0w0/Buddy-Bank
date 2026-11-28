@@ -1,146 +1,164 @@
-import { supabase } from "./supabase";
-import { API_URL, getAuthHeaders } from "./api";
+import { useSyncExternalStore } from "react";
+import { apiRequest } from "./apiClient";
+import type {
+  FriendDetail,
+  FriendSummary,
+  Person,
+  SharedGroup,
+} from "./finance";
 
-type DirectedAmounts = { you_owe: string; owed_to_you: string };
-export type FriendFinancialSummary = DirectedAmounts & {
+export type FriendFinancialSummary = FriendSummary;
+export type { FriendDetail, FriendSummary, Person, SharedGroup } from "./finance";
+
+export type FriendRequestRead = {
   id: string;
-  username: string;
-  realname: string;
-  image_url: string | null;
-  groups: (DirectedAmounts & { id: string; name: string })[];
+  sender_id: string;
+  receiver_id: string;
+  status: string;
+  sender: Person;
+  receiver: Person;
+  created_at: string;
+  resolved_at: string | null;
 };
 
-export async function getFriendFinancialSummary(actorId: string): Promise<FriendFinancialSummary[]> {
-  const headers = await getAuthHeaders(false, actorId);
-  if (!headers.Authorization) throw new Error("Sign in to view friends and balances.");
-  const res = await fetch(`${API_URL}/friends/financial-summary`, { headers });
-  if (res.status === 409) throw new Error("Outstanding balances need review before they can be displayed.");
-  if (!res.ok) throw new Error("Unable to load friends and balances. Please retry.");
-  return res.json();
+export type FriendBadge = { count: number };
+export type FriendshipStatus = "friend" | "not_friend" | "pending_outgoing" | "pending_incoming";
+export type FriendshipRead = { friend: Person; status: FriendshipStatus };
+export type DirectContext = {
+  id: string;
+  name: string;
+  image_url: string | null;
+  created: boolean;
+  owner_id: string;
+};
+
+export function getFriendFinancialSummary(actor: string, signal?: AbortSignal) {
+  return apiRequest<FriendFinancialSummary[]>("/friends/financial-summary", { actor, signal });
 }
 
+/** Friend picker data comes from the same authorized summary as the friends list. */
 export async function getFriends(userId: string, query: string = "") {
-  const { data, error } = await supabase
-    .from("friend")
-    .select(
-      `
-        user1:user!Friends_user1_id_fkey (
-          id,
-          username,
-          realname,
-          image_url
-        ),
-        user2:user!Friends_user2_id_fkey (
-          id,
-          username,
-          realname,
-          image_url
-        )
-      `,
-    )
-    .or(`user1_id.eq.${userId},user2_id.eq.${userId}`);
-
-  if (error) throw error;
-
-  const friends = data.map((row) =>
-    row.user1.id === userId ? row.user2 : row.user1,
-  );
-
-  if (query) {
-    return friends.filter(
-      (friend) =>
-        friend.username.toLowerCase().includes(query.toLowerCase()) ||
-        friend.realname.toLowerCase().includes(query.toLowerCase()),
-    );
-  }
-
-  return friends;
-}
-
-export async function getFriendRequests(userId: string) {
-  const { data, error } = await supabase
-    .from("friend_request")
-    .select(
-      `
-        sender_id,
-        user!friend_request_sender_id_fkey (
-          username,
-          image_url
-        )
-      `,
-    )
-    .eq("receiver_id", userId);
-
-  if (error) throw error;
-
-  return data.map((row) => ({
-    ...row.user,
-    user_id: row.sender_id,
+  const summaries = await getFriendFinancialSummary(userId);
+  const friends = summaries.map(({ id, username, realname, image_url }) => ({
+    id, username, realname, image_url,
   }));
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return friends;
+  return friends.filter((friend) =>
+    friend.username.toLowerCase().includes(normalized) ||
+    friend.realname.toLowerCase().includes(normalized));
 }
 
-export async function postFriend(userId: string, senderId: string) {
-  const { error } = await supabase.rpc("accept_friend_request", {
-    p_user_id: userId,
-    p_sender_id: senderId,
-  });
-
-  if (error) throw error;
+export function getFriendRequests(actor: string, direction: "incoming" | "outgoing" = "incoming") {
+  return apiRequest<FriendRequestRead[]>(`/friends/requests/${direction}`, { actor });
 }
 
-export async function postFriendRequest(userId: string, receiverId: string) {
-  // Check if userId = receiverId
-  if (userId === receiverId) throw new Error("Cannot send request to yourself");
+export function getFriendBadge(actor: string) {
+  return apiRequest<FriendBadge>("/friends/badge", { actor });
+}
 
-  // Check if they're already friends
-  const { data: friendData, error: friendError } = await supabase
-    .from("friend")
-    .select("*")
-    .or(
-      `and(user1_id.eq.${userId},user2_id.eq.${receiverId}),and(user1_id.eq.${receiverId},user2_id.eq.${userId})`,
-    );
+type BadgeSnapshot = { actor: string | null; count: number };
+let badgeSnapshot: BadgeSnapshot = { actor: null, count: 0 };
+const badgeListeners = new Set<() => void>();
 
-  if (friendError) throw friendError;
+/** Account-scoped pending badge. Switching accounts never reuses a stale count. */
+export const friendBadgeStore = {
+  subscribe(listener: () => void) {
+    badgeListeners.add(listener);
+    return () => { badgeListeners.delete(listener); };
+  },
+  getSnapshot: () => badgeSnapshot,
+  set(actor: string, count: number) {
+    const next = { actor, count };
+    if (badgeSnapshot.actor === next.actor && badgeSnapshot.count === next.count) return;
+    badgeSnapshot = next;
+    badgeListeners.forEach((listener) => listener());
+  },
+  clear() {
+    friendBadgeStore.set("", 0);
+  },
+};
 
-  if (friendData && friendData.length > 0)
-    throw new Error("Users are already friends");
+export function useFriendBadge(actor: string | null) {
+  const snapshot = useSyncExternalStore(
+    friendBadgeStore.subscribe,
+    friendBadgeStore.getSnapshot,
+    friendBadgeStore.getSnapshot,
+  );
+  return snapshot.actor === actor ? snapshot.count : 0;
+}
 
-  // Check if a pending friend request already exists
-  const { data: requestData, error: requestError } = await supabase
-    .from("friend_request")
-    .select("*")
-    .or(
-      `and(sender_id.eq.${userId},receiver_id.eq.${receiverId}),and(sender_id.eq.${receiverId},receiver_id.eq.${userId})`,
-    );
-
-  if (requestError) throw requestError;
-
-  if (requestData && requestData.length > 0) {
-    throw new Error("A friend request already exists.");
+export async function refreshFriendBadge(actor: string, expectedActor: string = actor) {
+  if (!actor || actor !== expectedActor) return;
+  try {
+    const result = await getFriendBadge(actor);
+    if (expectedActor === actor) friendBadgeStore.set(actor, result.count);
+  } catch {
+    // Keep the last known badge; a transient failure must not hide requests.
   }
-
-  // Create a new friend request
-  const { error } = await supabase.from("friend_request").insert({
-    sender_id: userId,
-    receiver_id: receiverId,
-  });
-
-  if (error) throw error;
 }
 
-/**
- * Decline (delete) a pending friend request addressed to `userId`
- * from `senderId`.
- */
-export async function declineFriendRequest(
-  userId: string,
-  senderId: string,
-): Promise<void> {
-  const { error } = await supabase
-    .from("friend_request")
-    .delete()
-    .eq("receiver_id", userId)
-    .eq("sender_id", senderId);
+export function getFriendshipStatus(userId: string, actor: string) {
+  return apiRequest<FriendshipRead>(`/friends/status/${encodeURIComponent(userId)}`, { actor });
+}
 
-  if (error) throw error;
+export function getFriendDetail(friendId: string, actor: string) {
+  return apiRequest<FriendDetail>(`/friends/${encodeURIComponent(friendId)}/detail`, { actor });
+}
+
+export function createDirectContext(friendId: string, actor: string) {
+  return apiRequest<DirectContext>(`/friends/${encodeURIComponent(friendId)}/direct-context`, {
+    actor,
+    method: "POST",
+  });
+}
+
+export function sendFriendRequest(receiverId: string, actor: string, idempotencyKey: string) {
+  if (receiverId === actor) throw new Error("You cannot send a friend request to yourself.");
+  return apiRequest<FriendRequestRead>("/friends/requests", {
+    actor,
+    method: "POST",
+    body: JSON.stringify({ receiver_id: receiverId, idempotency_key: idempotencyKey }),
+  });
+}
+
+export function acceptFriendRequest(requestId: string, actor: string) {
+  return apiRequest<FriendRequestRead>(
+    `/friends/requests/${encodeURIComponent(requestId)}/accept`,
+    { actor, method: "POST" },
+  );
+}
+
+export function declineFriendRequest(requestId: string, actor: string) {
+  return apiRequest<FriendRequestRead>(
+    `/friends/requests/${encodeURIComponent(requestId)}/decline`,
+    { actor, method: "POST" },
+  );
+}
+
+export function cancelFriendRequest(requestId: string, actor: string) {
+  return apiRequest<FriendRequestRead>(
+    `/friends/requests/${encodeURIComponent(requestId)}/cancel`,
+    { actor, method: "POST" },
+  );
+}
+
+export function removeFriend(friendId: string, actor: string) {
+  return apiRequest<void>(`/friends/${encodeURIComponent(friendId)}`, {
+    actor,
+    method: "DELETE",
+  });
+}
+
+/** Backward-compatible names used by older screens. */
+export const postFriend = acceptFriendRequest;
+export const postFriendRequest = sendFriendRequest;
+
+/** A direct group is shared by an unordered pair, so both directions match. */
+export function directPairKey(first: string, second: string): string {
+  return [first, second].sort().join(":");
+}
+
+export function findDirectGroup(groups: SharedGroup[]) {
+  return groups.find((group) => group.direct) ?? null;
 }
