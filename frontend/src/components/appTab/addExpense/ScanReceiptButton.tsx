@@ -1,17 +1,21 @@
 import React, { useState } from "react";
+import { isSupportedReceiptType, prepareReceiptImage } from "@/services/receiptImage";
 import {
-  Pressable,
-  Text,
-  StyleSheet,
-  View,
   ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import ImagePickerModal from "../PhotoPickerModal";
 
 interface ScanReceiptButtonProps {
-  onChangeReceipt: (localUri: string) => void;
+  onChangeReceipt: (localUri: string, preparedUri: string) => void;
+  onAttachWithoutAi?: (localUri: string) => void;
   loading?: boolean;
   disabled?: boolean;
   replacing?: boolean;
@@ -22,6 +26,7 @@ export default function ScanReceiptButton({
   loading = false,
   disabled = false,
   replacing = false,
+  onAttachWithoutAi,
 }: ScanReceiptButtonProps) {
   const [modalVisible, setModalVisible] = useState(false);
   const blocked = loading || disabled;
@@ -51,14 +56,31 @@ export default function ScanReceiptButton({
         <Text style={styles.text}>{buttonLabel}</Text>
       </Pressable>
 
+      {onAttachWithoutAi ? <Pressable accessibilityRole="button" disabled={blocked} onPress={async () => {
+        try {
+          const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, quality: 0.8 });
+          if (!result.canceled && result.assets?.[0]) {
+            const prepared = await prepareReceiptImage(result.assets[0].uri);
+            if (result.assets[0].mimeType && !isSupportedReceiptType(result.assets[0].mimeType)) throw new Error("Use a JPEG, PNG, WebP, HEIC or HEIF receipt.");
+            onAttachWithoutAi(prepared.uri);
+          }
+        } catch (error) { Alert.alert("Receipt image", error instanceof Error ? error.message : "Unable to prepare this image."); }
+      }}><Text style={styles.text}>Attach receipt (no AI)</Text></Pressable> : null}
+
       <ImagePickerModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
         onPick={(avatar) => {
-          if (avatar.type === "photo") {
-            onChangeReceipt(avatar.uri);
-          }
           setModalVisible(false);
+          if (avatar.type !== "photo") return;
+          void (async () => {
+            try {
+              const prepared = await prepareReceiptImage(avatar.uri);
+              onChangeReceipt(avatar.uri, prepared.uri);
+            } catch (error) {
+              Alert.alert("Receipt image", error instanceof Error ? error.message : "Unable to prepare this image.");
+            }
+          })();
         }}
       />
     </View>

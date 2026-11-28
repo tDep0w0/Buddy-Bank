@@ -13,16 +13,32 @@ import { SplitBreakdown, Participant } from "@/components/appTab/addExpense/Spli
 import AddExpensesButton from "@/components/appTab/AddExpenses";
 import SelectCategoriesModal from "@/components/appTab/addExpense/SelectCategoriesModal";
 import { DEFAULT_CATEGORIES } from "@/constants/categories";
-import { scanReceipt } from "@/services/receipt";
+import { expenseDraftSlot } from "@/services/expenseDraft";
+import { scanStructuredReceipt, uploadReceiptImage } from "@/services/receipt";
+import { prepareReceiptImage } from "@/services/receiptImage";
 import { reviewStore, useReviewActor } from "@/services/reviewStore";
-import type { DraftScope, ReviewItem } from "@/services/receiptDrafts";
+import { defaultTotals, itemLineDetail, reconcile, summaryToTotals, toLedgerLines, toReceiptSummary, totalsToSummary } from "@/services/receiptV1";
+import type { DraftScope, ReceiptTotals, ReviewItem, StructuredReceipt } from "@/services/receiptDrafts";
 import { canManageExpense, historicalParticipantsActive, hydrateExpense, isValidReviewItem, itemAllocations, refreshParticipants } from "@/services/expenseFormState";
 import { createLatestRequest } from "@/services/latestRequest";
 import { getGroupHeader, getGroupMembers } from "@/services/group";
 import { ExpenseApiError, getExpense, postExpense, updateExpense } from "@/services/expense";
-import { allocateWeighted, aggregateItemAllocations, createSubmissionGate, formatCents, parseMoneyToCents, parseWeight, validateAllocations } from "@/services/money";
+import { allocateWeighted, aggregateItemAllocations, createSubmissionGate, formatCents, parseMoneyToCents, parseNonNegativeMoneyToCents, parseWeight, validateAllocations } from "@/services/money";
 import type { AllocationRule, ExpenseCreateDto, ExpenseReadDto } from "@/types/expenseApi";
 
+type SplitMode = "equal" | "custom" | "percentage" | "shares";
+type Pending = { requestId: string; payload: ExpenseCreateDto };
+type DraftData = {
+  amountText: string; desc: string; occurredOn: string | null; suggestedDate: string | null;
+  payerId: string; multiplePayers: boolean; payments: Record<string, string>; categoryId: string;
+  splitMode: SplitMode; weights: Record<string, string>; selections: { id: string; included: boolean; amountText: string }[];
+  receiptPath?: string; reviewItems: ReviewItem[]; revision?: string | null; pending?: Pending;
+  receiptTotals?: ReceiptTotals | null; receiptStructured?: StructuredReceipt | null;
+  working?: {
+    items: ReviewItem[]; path: string; suggestion?: string | null;
+    totals?: ReceiptTotals | null; structured?: StructuredReceipt | null;
+  };
+};
 type GroupMember = { id: string; name: string; avatar?: string };
 
 export default function AddExpensesScreen() {
@@ -82,7 +98,7 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   const [payments, setPayments] = useState<Record<string, string>>(() => Object.fromEntries((hydrated?.payers ?? []).map((p) => [p.user_id, p.amount])));
   const [categoryId, setCategoryId] = useState(hydrated?.category ?? "general");
   const [categoryModal, setCategoryModal] = useState(false);
-  const [splitMode, setSplitMode] = useState<"equal" | "custom" | "percentage" | "shares">(() => {
+  const [splitMode, setSplitMode] = useState<SplitMode>(() => {
     const mode = hydrated?.allocationRule?.mode;
     return mode && mode !== "quantity" ? mode : initial ? "custom" : "equal";
   });
@@ -90,6 +106,8 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   const [participants, setParticipants] = useState<Participant[]>(hydrated?.participants ?? []);
   const [receiptPath, setReceiptPath] = useState<string | undefined>(hydrated?.receiptPath);
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>(hydrated?.items ?? []);
+  const [receiptTotals, setReceiptTotals] = useState<ReceiptTotals | null>(hydrated?.totals ?? null);
+  const [receiptStructured, setReceiptStructured] = useState<StructuredReceipt | null>(hydrated?.structured ?? null);
   const [receiptError, setReceiptError] = useState("");
   const [retryUri, setRetryUri] = useState("");
   const [membershipNotice, setMembershipNotice] = useState("");
@@ -99,20 +117,23 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const pendingSubmission = useRef<{ requestId: string; payload: ExpenseCreateDto } | null>(null);
+  const pendingSubmission = useRef<Pending | null>(null);
   const submissionGate = useRef(createSubmissionGate());
+  const [localRevision, setLocalRevision] = useState(initial?.revision);
+  const slot = useMemo(() => expenseDraftSlot<DraftData>(globalThis.localStorage, process.env.EXPO_PUBLIC_SUPABASE_URL ?? "", scope), [scope]);
+  const [recoverable, setRecoverable] = useState<ReturnType<typeof slot.read>>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const draftOwner = useRef(formId);
+  const working = useRef<DraftData["working"]>(undefined);
   const itemized = reviewItems.length > 0;
 
   usePreventRemove(!saved && (dirty || submitting || scanning || !!pendingReview.current), ({ data }) => {
     if (submitting) return;
-    Alert.alert(uncertain ? "Leave without checking this submission?" : "Discard this expense?", uncertain
-      ? "It may already be saved. Check the group expenses before entering it again; retry information is lost when you leave."
-      : "Unsaved edits and reviewed receipt items will be lost.", [
+    Alert.alert("Leave expense?", uncertain ? "The pending submission is saved locally. Reopen this form to retry it with the same key." :
+      draftError ? "Local storage is unavailable; changes may not be recoverable." : "Unsaved work remains on this device as a local draft.", [
       { text: "Keep editing", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => {
-        latestScan.invalidate();
-        navigation.dispatch(data.action);
-      } },
+      { text: "Leave", onPress: () => { latestScan.invalidate(); navigation.dispatch(data.action); } },
     ]);
   });
   useEffect(() => { if (saved) router.back(); }, [saved]);
@@ -137,11 +158,17 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
       pendingReview.current = "";
       pendingSuggestion.current = undefined;
       if (reviewed) {
-        const totalCents = reviewed.items.reduce((sum, item) => sum + item.priceCents, 0);
+        working.current = undefined;
+        const totals = reviewed.totals ?? defaultTotals(reviewed.items);
+        const totalCents = totals.confirmedTotalCents;
         setAmountText(formatCents(totalCents));
         setReceiptPath(reviewed.receiptPath || undefined);
         setReviewItems(reviewed.items);
-        if (suggestion !== undefined) setSuggestedDate(suggestion);
+        setReceiptTotals(totals);
+        setReceiptStructured(reviewed.structured ?? null);
+        const date = suggestion ?? (reviewed.structured?.dateStatus === "known" ? reviewed.structured.occurredOn : null);
+        if (date !== undefined) setSuggestedDate(date);
+        if (reviewed.structured?.merchant) setDesc((current) => current.trim() ? current : reviewed.structured!.merchant!);
         setDirty(true);
       }
     }
@@ -175,6 +202,60 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
     return () => { active = false; };
   }, [groupId, userId, scope, loadAttempt, isFocused, expenseId, initial]);
 
+  useEffect(() => {
+    if (draftReady || loadingMembers || loadError || reviewStore.getActor() !== userId) return;
+    try { setRecoverable(slot.read()); }
+    catch { setDraftError("This device could not read the saved draft."); }
+    setDraftReady(true);
+  }, [draftReady, loadingMembers, loadError, userId, slot]);
+
+  const snapshot = useMemo<DraftData>(() => ({ amountText, desc, occurredOn, suggestedDate,
+    payerId, multiplePayers, payments, categoryId, splitMode, weights,
+    selections: participants.map(({ id, included, amountText }) => ({ id, included, amountText })),
+    receiptPath, reviewItems, receiptTotals, receiptStructured, revision: localRevision,
+  }), [amountText, desc, occurredOn, suggestedDate, payerId, multiplePayers, payments, categoryId, splitMode, weights, participants, receiptPath, reviewItems, receiptTotals, receiptStructured, localRevision]);
+  const currentSnapshot = useRef(snapshot);
+  useEffect(() => { currentSnapshot.current = snapshot; }, [snapshot]);
+  useEffect(() => {
+    if (!draftReady || !dirty || recoverable || saved || loadingMembers || loadError || reviewStore.getActor() !== userId) return;
+    try { slot.write(draftOwner.current, { ...snapshot, working: working.current, pending: pendingSubmission.current ?? undefined }); }
+    catch (cause) { setDraftError(cause instanceof Error ? cause.message : "Local storage is unavailable."); }
+  }, [draftReady, dirty, recoverable, saved, loadingMembers, loadError, userId, snapshot, slot]);
+  const restore = () => {
+    if (!recoverable) return;
+    const { data } = recoverable;
+    draftOwner.current = recoverable.id;
+    setAmountText(data.amountText); setDesc(data.desc); setOccurredOn(data.occurredOn); setSuggestedDate(data.suggestedDate);
+    setPayerId(data.payerId); setMultiplePayers(data.multiplePayers); setPayments(data.payments); setCategoryId(data.categoryId);
+    setSplitMode(data.splitMode); setWeights(data.weights);
+    setParticipants(refreshParticipants(data.selections.map((p) => ({ ...p, name: "Group member" })), groupMembers, false));
+    setReceiptPath(data.receiptPath); setReviewItems(data.reviewItems);
+    setReceiptTotals(data.receiptTotals ?? null); setReceiptStructured(data.receiptStructured ?? null);
+    setLocalRevision(data.revision);
+    working.current = data.working;
+    pendingSubmission.current = data.pending ?? null;
+    setUncertain(!!data.pending); setDirty(true); setRecoverable(null);
+    if (initial && data.revision !== initial.revision) setError("This draft is based on an older revision. Keep it for reference or discard it and reopen the expense.");
+  };
+  const discardDraft = () => {
+    if (pendingSubmission.current || recoverable?.data.pending) return;
+    try { slot.discard(recoverable?.id ?? draftOwner.current); }
+    catch { setDraftError("Unable to discard the local draft."); return; }
+    if (recoverable) setRecoverable(null);
+    else setSaved(true);
+  };
+  useEffect(() => reviewStore.subscribe(() => {
+    const id = pendingReview.current;
+    const review = id ? reviewStore.get(id) : undefined;
+    if (!review || reviewStore.getActor() !== userId) return;
+    working.current = {
+      items: review.items, path: review.receiptPath, suggestion: pendingSuggestion.current,
+      totals: review.totals, structured: review.structured,
+    };
+    try { slot.write(draftOwner.current, { ...currentSnapshot.current, working: working.current }); }
+    catch { setDraftError("Unable to save receipt review to this device."); }
+  }), [slot, userId]);
+
   const included = participants.filter((member) => member.included);
   const preview = useMemo(() => {
     if (splitMode === "custom" || itemized) return {};
@@ -194,33 +275,78 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
       return { rows, remaining, valid: rows.length > 0 && remaining === 0 && rows.every((row) => groupMembers.some((m) => m.id === row.user_id)) };
     } catch { return { valid: false }; }
   }, [amountText, groupMembers, multiplePayers, payments]);
-  const openReview = (items: ReviewItem[], path: string, suggestion?: string | null) => {
+  const openReview = (
+    items: ReviewItem[], path: string, suggestion?: string | null,
+    totals?: ReceiptTotals | null, structured?: StructuredReceipt | null,
+  ) => {
     const draftId = randomUUID();
-    if (reviewStore.open(draftId, { scope, items, members: people, receiptPath: path })) {
+    const reviewTotals = totals ?? defaultTotals(items);
+    const reviewStructured = structured ?? {
+      merchant: null, location: null, occurredOn: suggestion ?? null,
+      dateStatus: suggestion ? "known" as const : "unknown" as const, warnings: [],
+    };
+    if (reviewStore.open(draftId, { scope, items, members: people, receiptPath: path, totals: reviewTotals, structured: reviewStructured })) {
       pendingReview.current = draftId;
       pendingSuggestion.current = suggestion;
+      working.current = { items, path, suggestion, totals: reviewTotals, structured: reviewStructured };
+      setDirty(true);
+      try { slot.write(draftOwner.current, { ...currentSnapshot.current, working: working.current }); }
+      catch { setDraftError("Unable to save receipt review to this device."); }
       router.push({ pathname: "/otherTab/review-item", params: { draftId } });
     }
   };
-  const handleReceiptPicked = async (localUri: string) => {
+  const handleAttachOnly = async (localUri: string) => {
+    if (reviewStore.getActor() !== userId || !navigation.isFocused()) return;
+    const isLatest = latestScan.start();
+    setScanning(true); setReceiptError("");
+    try {
+      const prepared = await prepareReceiptImage(localUri);
+      const path = await uploadReceiptImage(prepared.uri, groupId, userId);
+      if (!isLatest() || reviewStore.getActor() !== userId) return;
+      setReceiptPath(path); setRetryUri(""); setDirty(true);
+    } catch (cause) { if (isLatest()) setReceiptError(cause instanceof Error ? cause.message : "Unable to attach the receipt."); }
+    finally { if (isLatest()) setScanning(false); }
+  };
+  const handleReceiptPicked = async (localUri: string, preparedUri = localUri) => {
     if (reviewStore.getActor() !== userId || !navigation.isFocused()) return;
     const isLatest = latestScan.start();
     setReceiptError("");
-    setRetryUri(localUri);
+    setRetryUri(preparedUri);
     setScanning(true);
     try {
-      const { receiptPath: uploadedPath, items, suggestedDate: suggestion } = await scanReceipt(localUri, groupId, userId);
-      const parsedItems = items.map((item) => ({
+      const { receiptPath: uploadedPath, extraction } = await scanStructuredReceipt(preparedUri, groupId, userId);
+      const summary = toReceiptSummary(extraction);
+      const ledger = toLedgerLines(extraction);
+      if (!ledger.length) throw new Error("No receipt items were recognized.");
+      const lines = ledger.map((line) => line.detail);
+      let totals = summaryToTotals(summary);
+      try {
+        reconcile(summary, lines);
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "Receipt totals do not reconcile.";
+        extraction.warnings.push(message);
+        totals = { ...totals, confirmedTotalCents: parseMoneyToCents(summary.confirmed_total) };
+      }
+      const parsedItems: ReviewItem[] = ledger.map((line) => ({
         id: randomUUID(),
-        name: item.item.trim(),
-        priceCents: parseMoneyToCents(String(item.price)),
+        name: line.name,
+        lineTotalCents: parseNonNegativeMoneyToCents(line.detail.line_total!),
+        priceCents: parseNonNegativeMoneyToCents(line.detail.line_total!),
+        quantity: line.detail.quantity ?? null,
+        unitPriceCents: line.detail.unit_price ? parseNonNegativeMoneyToCents(line.detail.unit_price) : null,
+        discountCents: line.detail.discount ? parseNonNegativeMoneyToCents(line.detail.discount) : null,
         sharedWith: groupMembers.map((member) => member.id),
       }));
-      if (parsedItems.some((item) => !item.name)) throw new Error("The receipt scan returned an item without a name.");
-      if (!parsedItems.length) throw new Error("No receipt items were recognized.");
       if (!isLatest() || !navigation.isFocused() || reviewStore.getActor() !== userId) return;
       setRetryUri("");
-      openReview(parsedItems, uploadedPath, suggestion);
+      const structured: StructuredReceipt = {
+        merchant: extraction.merchant ?? null,
+        location: extraction.location ?? null,
+        occurredOn: extraction.date_status === "known" ? extraction.occurred_on ?? null : null,
+        dateStatus: extraction.date_status,
+        warnings: extraction.warnings,
+      };
+      openReview(parsedItems, uploadedPath, structured.occurredOn, totals, structured);
     } catch (cause) {
       if (isLatest()) setReceiptError(cause instanceof Error ? cause.message : "Receipt analysis failed.");
     } finally {
@@ -231,12 +357,20 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   const submit = async () => submissionGate.current.run(async () => {
     setSubmitting(true);
     setError("");
+    const finish = () => {
+      try { slot.discard(draftOwner.current); }
+      catch { /* A leftover intent remains replay-safe. */ }
+      if (reviewStore.getActor() === userId) setSaved(true);
+    };
+    let dispatched = false;
     try {
+      if (!draftReady || recoverable || loadError) throw new Error("Restore or discard the local draft before saving.");
       if (!groupId || reviewStore.getActor() !== userId) throw new Error("Group and signed-in user are required.");
       if (pendingSubmission.current) {
         const { requestId, payload } = pendingSubmission.current;
+        dispatched = true;
         await postExpense(payload, requestId, userId);
-        if (reviewStore.getActor() === userId) setSaved(true);
+        finish();
         return;
       }
       const totalCents = parseMoneyToCents(amountText);
@@ -249,18 +383,37 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
 
       let splits: { user_id: string; amount_cents: number }[];
       let items: ExpenseCreateDto["items"] = null;
+      let receiptSummary: ExpenseCreateDto["receipt_summary"] = null;
       if (itemized) {
         if (!reviewItems.every(isValidReviewItem)) {
           throw new Error("Each item needs a name and positive allocations that add up to its exact price.");
         }
         const itemTotal = reviewItems.reduce((sum, item) => sum + item.priceCents, 0);
         if (itemTotal !== totalCents) throw new Error("Receipt item total must equal the expense total.");
+        if (receiptTotals) {
+          const summary = totalsToSummary(receiptTotals);
+          try {
+            const payables = reconcile(summary, reviewItems.map(itemLineDetail));
+            if (payables.some((value, index) => value !== reviewItems[index].priceCents)) {
+              throw new Error("Receipt allocations are stale. Reopen the receipt review and confirm it again.");
+            }
+          } catch (cause) {
+            if (cause instanceof Error && cause.message.includes("stale")) throw cause;
+            throw new Error(`${cause instanceof Error ? cause.message : "Receipt totals changed."} Reopen the receipt review and correct them.`);
+          }
+          receiptSummary = summary;
+        }
         const wireItems = reviewItems.map((item) => {
           const allocations = itemAllocations(item);
+          const rule = item.mode && item.mode !== "exact" && item.weights
+            ? { mode: item.mode, weights: item.weights }
+            : null;
           return {
             name: item.name.trim(),
             price: formatCents(item.priceCents),
             splits: allocations.map((allocation) => ({ user_id: allocation.user_id, amount: formatCents(allocation.amount_cents) })),
+            ...(rule ? { allocation_rule: rule } : {}),
+            ...(receiptSummary ? { line_detail: itemLineDetail(item) } : {}),
           };
         });
         const aggregates = aggregateItemAllocations(reviewItems.map((item) => ({
@@ -290,27 +443,36 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
         category: categoryId === "food" ? "fd" : categoryId as ExpenseCreateDto["category"],
         splits: splits.map((split) => ({ user_id: split.user_id, amount: formatCents(split.amount_cents) })),
         items,
+        receipt_summary: receiptSummary,
+        merchant: receiptStructured?.merchant?.trim() || undefined,
         ...(initial && receiptPath === hydrated?.receiptPath ? {} : { receipt_image_url: receiptPath ?? null }),
       };
       if (initial) {
-        if (!initial.revision) throw new Error("The edit revision is unavailable. Reopen the expense.");
-        await updateExpense(initial.id, payload, initial.revision, userId);
-        if (reviewStore.getActor() === userId) setSaved(true);
+        if (!localRevision || localRevision !== initial.revision) throw new Error("The edit revision is stale. Reopen the expense without this draft.");
+        await updateExpense(initial.id, payload, localRevision, userId);
+        finish();
         return;
       }
       const requestId = randomUUID();
-      pendingSubmission.current = { requestId, payload };
+      const pending = { requestId, payload };
+      slot.write(draftOwner.current, { ...snapshot, pending });
+      pendingSubmission.current = pending;
+      dispatched = true;
       await postExpense(payload, requestId, userId);
-      if (reviewStore.getActor() === userId) setSaved(true);
+      finish();
     } catch (cause) {
       const rejected = cause instanceof ExpenseApiError && [401, 403, 404, 409, 422].includes(cause.status);
-      if (pendingSubmission.current && (uncertain || !rejected)) {
+      if (pendingSubmission.current && (uncertain || (dispatched && !rejected))) {
         setUncertain(true);
         setError(rejected && cause.status === 401
           ? "Your session expired before we could check whether the expense was saved. Check the group expenses before entering it again."
           : "We could not confirm whether this expense was saved. Retry this same submission before entering it again.");
       } else {
-        pendingSubmission.current = null;
+        if (pendingSubmission.current) {
+          pendingSubmission.current = null;
+          try { slot.write(draftOwner.current, snapshot); }
+          catch { setDraftError("The last local submission could not be cleared."); }
+        }
         setError(cause instanceof Error ? cause.message : "Unable to save the expense.");
       }
     } finally {
@@ -327,28 +489,41 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
     const shares = new Map(preview.rows?.map((row) => [row.user_id, formatCents(row.amount_cents)]));
     return participants.map((member) => ({ ...member, amountText: shares.get(member.id) ?? "" }));
   }, [splitMode, participants, itemized, reviewItems, preview.rows]);
-  const disabled = submitting || scanning || saved || (!uncertain && (loadingMembers || !!loadError));
+  const disabled = submitting || scanning || saved || loadingMembers || !!loadError || !draftReady || !!recoverable;
   const invalidSplit = !itemized && splitMode !== "custom" && !preview.rows;
-  const editLocked = submitting || scanning || uncertain || saved || loadingMembers || !!loadError;
+  const editLocked = disabled || uncertain;
   return (
     <View style={styles.screen}>
       {loadingMembers ? <ActivityIndicator color={Colors.primary} style={{ marginTop: 20 }} /> : null}
       {loadError ? <Text style={styles.error}>{loadError}</Text> : null}
       {loadError ? <TouchableOpacity onPress={() => setLoadAttempt((attempt) => attempt + 1)}><Text style={styles.action}>Retry group members</Text></TouchableOpacity> : null}
       {membershipNotice ? <Text accessibilityRole="alert" style={styles.error}>{membershipNotice}</Text> : null}
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {draftError ? <Text style={styles.error}>{draftError}</Text> : null}
+      {recoverable ? <View>
+        <Text style={styles.hint}>Local unsaved draft · {new Date(recoverable.savedAt).toLocaleString()}</Text>
+        <TouchableOpacity onPress={restore}><Text style={styles.action}>{recoverable.data.pending ? "Restore pending submission" : "Restore draft"}</Text></TouchableOpacity>
+        {!recoverable.data.pending ? <TouchableOpacity onPress={discardDraft}><Text style={styles.action}>Discard saved draft</Text></TouchableOpacity> : null}
+      </View> : null}
+      {draftReady && !recoverable && !loadError ? <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <OccurrenceDatePicker value={occurredOn} disabled={editLocked} onChange={(date) => { setOccurredOn(date); setSuggestedDate(null); setDirty(true); }} />
         {suggestedDate && suggestedDate !== occurredOn ? <TouchableOpacity disabled={editLocked} onPress={() => {
           setOccurredOn(suggestedDate); setSuggestedDate(null); setDirty(true);
         }}><Text style={styles.action}>Use receipt date {suggestedDate} (suggested)</Text></TouchableOpacity> : null}
         <AmountHeader value={amountText} editable={!itemized && !editLocked} onAmountChange={(text) => { setAmountText(text); setDirty(true); }} />
         <View style={{ height: 12 }} />
-        <ScanReceiptButton replacing={!!receiptPath || !!receiptError} onChangeReceipt={handleReceiptPicked} loading={scanning} disabled={disabled || editLocked} />
+        <ScanReceiptButton onAttachWithoutAi={(uri) => void handleAttachOnly(uri)} replacing={!!receiptPath || !!receiptError} onChangeReceipt={handleReceiptPicked} loading={scanning} disabled={disabled || editLocked} />
         {receiptError ? <View>
           <Text accessibilityRole="alert" style={styles.error}>{receiptError} You can retry, choose another photo, or enter the expense manually below.</Text>
           {retryUri ? <TouchableOpacity disabled={disabled || editLocked} onPress={() => void handleReceiptPicked(retryUri)}><Text style={styles.action}>Retry scan</Text></TouchableOpacity> : null}
         </View> : null}
-        <TouchableOpacity disabled={disabled || editLocked} onPress={() => openReview(reviewItems, receiptPath ?? "")}><Text style={styles.action}>{itemized ? "Review receipt items" : "Add items manually"}</Text></TouchableOpacity>
+        {working.current && !itemized ? <TouchableOpacity disabled={editLocked} onPress={() => { const review = working.current; if (review) openReview(review.items, review.path, review.suggestion, review.totals, review.structured); }}><Text style={styles.action}>Resume unsaved receipt review</Text></TouchableOpacity> : null}
+        <TouchableOpacity disabled={disabled || editLocked} onPress={() => {
+          const review = working.current;
+          const items = review?.items ?? reviewItems;
+          openReview(items, review?.path ?? receiptPath ?? "", review?.suggestion,
+            review?.totals ?? receiptTotals ?? defaultTotals(items),
+            review?.structured ?? receiptStructured);
+        }}><Text style={styles.action}>{itemized ? "Review receipt items" : "Add items manually"}</Text></TouchableOpacity>
         {receiptPath ? <TouchableOpacity disabled={disabled || editLocked} onPress={() => Alert.alert("Remove receipt image?", "The amount and item allocations will stay on the expense.", [
           { text: "Cancel", style: "cancel" },
           { text: "Remove", style: "destructive", onPress: () => { setReceiptPath(undefined); setSuggestedDate(null); setDirty(true); } },
@@ -387,7 +562,8 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
         {itemized ? <Text style={styles.hint}>Receipt items define the total and allocations. Edit the items to change these values.</Text> : null}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <View style={{ height: 32 }} />
-      </ScrollView>
+        {dirty && !uncertain ? <TouchableOpacity disabled={submitting} onPress={() => Alert.alert("Discard local draft?", "This does not change any saved expense.", [{ text: "Cancel" }, { text: "Discard", style: "destructive", onPress: discardDraft }])}><Text style={styles.action}>Discard local draft</Text></TouchableOpacity> : null}
+      </ScrollView> : null}
       <AddExpensesButton onPress={() => void submit()} disabled={disabled || (!uncertain && (invalidSplit || (multiplePayers && !payerPreview.valid)))} label={submitting ? "Saving..." : uncertain ? "Retry Same Submission" : initial ? "Save Changes" : "Add Expense"} />
     </View>
   );
