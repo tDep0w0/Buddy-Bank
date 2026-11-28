@@ -76,7 +76,8 @@ function HomeView({ actor }: { actor: string }) {
     }
   }, [actor, begin, fail, succeed]);
 
-  const { invalidate } = useSyncInvalidation(actor, () => { void load(true); });
+  const refresh = useCallback(() => { void load(true); }, [load]);
+  const { invalidate } = useSyncInvalidation(actor, refresh);
 
   const openContextPicker = useCallback(async () => {
     try {

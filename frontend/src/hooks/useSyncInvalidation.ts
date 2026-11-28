@@ -1,5 +1,5 @@
 import { useFocusEffect } from "@react-navigation/native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createSyncScope, type SyncReason } from "@/state/sync";
 
 /**
@@ -10,26 +10,31 @@ export function useSyncInvalidation(
   actor: string | null,
   onRefresh: () => void | Promise<void>,
 ) {
-  const scopeRef = useRef<ReturnType<typeof createSyncScope> | null>(null);
-  if (!scopeRef.current) scopeRef.current = createSyncScope(actor ?? "");
-  const scope = scopeRef.current;
+  // Recreate the scope when the actor changes; otherwise snapshots would stay
+  // bound to the previous actor even after the store entry is cleared.
+  const scope = useMemo(() => createSyncScope(actor ?? ""), [actor]);
+  const refreshRef = useRef(onRefresh);
+  refreshRef.current = onRefresh;
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
     scope.clear();
-  }, [actor, scope]);
+  }, [scope]);
 
   const invalidate = useCallback((reason: SyncReason) => {
     scope.invalidate(reason);
     setVersion((current) => current + 1);
-    void onRefresh();
-  }, [scope, onRefresh]);
+    void refreshRef.current();
+  }, [scope]);
 
+  // Keep the focus effect independent of the caller's callback identity. An
+  // inline `onRefresh` would otherwise re-run this effect on every render and
+  // cause an infinite refresh loop when loading sets view state.
   useFocusEffect(useCallback(() => {
     if (!actor) return;
     scope.invalidate("focus");
-    void onRefresh();
-  }, [actor, scope, onRefresh]));
+    void refreshRef.current();
+  }, [actor, scope]));
 
   return { invalidate, version };
 }
