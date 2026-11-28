@@ -1,5 +1,8 @@
 import { Stack, router } from "expo-router";
 import { useEffect } from "react";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ThemeProvider } from "@/theme/themeContext";
+import { ToastProvider } from "@/components/common/ToastHost";
 import { supabase } from "@/services/supabase";
 
 export default function RootLayout() {
@@ -14,5 +17,13 @@ export default function RootLayout() {
     return () => subscription.unsubscribe();
   }, []);
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <Stack screenOptions={{ headerShown: false }} />
+        </ToastProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
 }

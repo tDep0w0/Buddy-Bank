@@ -88,30 +88,30 @@ Statuses apply to the full acceptance criteria, not just code presence. `TESTED`
 
 | ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| G01 | Home | F03 F08 H03 | NOT STARTED | Real authorized totals/groups/activity, no placeholders | — |
-| G02 | Global Add Expense | G01 E07 | NOT STARTED | Eligible context selection and valid navigation | — |
-| G03 | Recent activity | F08 | NOT STARTED | Authorized details links, deleted/archived handling | — |
-| G04 | Group balance cards | F02 | NOT STARTED | Exact owed/receivable/settled with text labels | — |
-| G05 | Group activity ordering | F08 B09 | NOT STARTED | Recent activity, stable ties and new/archived behavior | — |
-| G06 | Spending summaries | A07 C03 C11 F01 | NOT STARTED | Allocated/paid/group/refund totals separate from transfers | — |
-| H01 | Skeletons | H12 | NOT STARTED | Suitable list/dashboard loading states | — |
-| H02 | Background refresh | H03 | NOT STARTED | Existing content remains visible | — |
-| H03 | Sync/invalidation | I10 | NOT STARTED | All related views refresh across mutations and accounts | — |
-| H04 | Error and retry | T04 | NOT STARTED | Distinct actionable failures, no sensitive details | — |
-| H05 | Empty states | H12 | NOT STARTED | Clear empty results and contextual actions | — |
-| H06 | Toasts | H12 | NOT STARTED | Non-blocking success feedback | — |
-| H07 | Confirmations | H12 | NOT STARTED | Destructive/financial consequence messaging | — |
-| H08 | Unsaved changes | A10 I04 | NOT STARTED | Guard expense/receipt/group/profile navigation | — |
-| H09 | Keyboard handling | H12 | NOT STARTED | Numeric/text/search and actions accessible | — |
-| H10 | Safe areas/layout | H12 | NOT STARTED | Small/large/notched screens and text scaling | — |
-| H11 | Haptics | H12 | NOT STARTED | Optional and unobtrusive on meaningful actions | — |
-| H12 | Design consistency | — | NOT STARTED | Shared Buddy-Bank tokens and components | — |
-| H13 | Motion | H12 | NOT STARTED | Feedback/transitions with reduced motion | — |
-| H14 | Theme | H12 I07 | NOT STARTED | System/manual settings, light/dark contrast | — |
-| H15 | English UI | H12 | NOT STARTED | Consistent reusable labels/messages | — |
-| H16 | Image performance | C08 T07 | NOT STARTED | Receipt privacy, safe thumbnail/cache lifecycle | — |
-| H17 | Accessibility | H10 H14 | NOT STARTED | VoiceOver labels, state/focus/contrast and hit sizes | — |
-| H18 | Offline awareness | T05 H03 | NOT STARTED | Unsaved data survives errors, no unsafe replay or fake success | — |
+| G01 | Home | F03 F08 H03 | TESTED | Real authorized totals/groups/activity, no placeholders | `home.test.ts`; Home screen static only, no hosted/device run |
+| G02 | Global Add Expense | G01 E07 | TESTED | Eligible context selection and valid navigation | `eligibleContexts.test.ts`; exact `/otherTab/addExpense` params |
+| G03 | Recent activity | F08 | TESTED | Authorized details links, deleted/archived handling | `activityNavigation.test.ts`; Home renders links |
+| G04 | Group balance cards | F02 | TESTED | Exact owed/receivable/settled with text labels | `groupBalanceCards.test.ts`; gross per-group, zero → Settled up |
+| G05 | Group activity ordering | F08 B09 | TESTED | Recent activity, stable ties and new/archived behavior | `groupActivityOrder.test.ts`; `created_at DESC, id DESC` |
+| G06 | Spending summaries | A07 C03 C11 F01 | TESTED | Allocated/paid/group/refund totals separate from transfers | `spending.test.ts`; incomplete → `null`/unavailable, no global paid/refund aggregate claimed |
+| H01 | Skeletons | H12 | TESTED | Suitable list/dashboard loading states | `viewState.test.ts`, `Skeleton.tsx` |
+| H02 | Background refresh | H03 | TESTED | Existing content remains visible | `viewState.test.ts`, `StateView.tsx` keeps loaded rows on refresh error |
+| H03 | Sync/invalidation | I10 | TESTED | All related views refresh across mutations and accounts | `sync.test.ts`, `useSyncInvalidation.ts`; hosted multi-account BLOCKED |
+| H04 | Error and retry | T04 | TESTED | Distinct actionable failures, no sensitive details | `errorMap.test.ts`; Home/Spending retry states |
+| H05 | Empty states | H12 | TESTED | Clear empty results and contextual actions | `strings.test.ts`, `StateView.tsx` |
+| H06 | Toasts | H12 | TESTED | Non-blocking success feedback | `toast.test.ts`, `ToastHost.tsx` |
+| H07 | Confirmations | H12 | TESTED | Destructive/financial consequence messaging | `confirmation.test.ts`, `ConfirmDialog.tsx` |
+| H08 | Unsaved changes | A10 I04 | TESTED | Guard expense/receipt/group/profile navigation | `dirty.test.ts`, `useUnsavedGuard.ts`; existing addExpense guard retained |
+| H09 | Keyboard handling | H12 | TESTED | Numeric/text/search and actions accessible | `keyboard.test.ts`; existing decimal-pad/maxLength inputs |
+| H10 | Safe areas/layout | H12 | TESTED | Small/large/notched screens and text scaling | `layout.test.ts`, `Screen.tsx`; real device BLOCKED |
+| H11 | Haptics | H12 | TESTED | Optional and unobtrusive on meaningful actions | `haptics.test.ts`, `useHaptic.ts`; real hardware BLOCKED |
+| H12 | Design consistency | — | TESTED | Shared Buddy-Bank tokens and components | `theme.test.ts`, `theme/tokens.ts`, `components/common/` |
+| H13 | Motion | H12 | TESTED | Feedback/transitions with reduced motion | `motion.test.ts`, `useReducedMotion.ts`; real setting BLOCKED |
+| H14 | Theme | H12 I07 | TESTED | System/manual settings, light/dark contrast | `theme.test.ts`, `themeContext.tsx`; Settings I07 still NOT STARTED |
+| H15 | English UI | H12 | TESTED | Consistent reusable labels/messages | `strings.test.ts`; `$0.00` snapshot |
+| H16 | Image performance | C08 T07 | TESTED | Receipt privacy, safe thumbnail/cache lifecycle | `imageCache.test.ts`; real camera/gallery BLOCKED |
+| H17 | Accessibility | H10 H14 | TESTED | VoiceOver labels, state/focus/contrast and hit sizes | `a11y.test.ts`, `AccessiblePressable.tsx`; real VoiceOver BLOCKED |
+| H18 | Offline awareness | T05 H03 | TESTED | Unsaved data survives errors, no unsafe replay or fake success | `offline.test.ts`; hosted error injection BLOCKED |
 
 ## Phase 12
 

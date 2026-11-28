@@ -1,4 +1,5 @@
 import { Tabs } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import Groups from "../../../assets/images/groups.svg";
 import Friends from "../../../assets/images/@mail.svg";
 import Profile from "../../../assets/images/profile.svg";
@@ -25,6 +26,15 @@ export default function AppLayout() {
         headerTitleStyle: { color: "white", fontSize: 18, fontWeight: "600" },
       }}
     >
+      <Tabs.Screen
+        name="home"
+        options={{
+          title: "Home",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="home-outline" size={size} color={color} />
+          ),
+        }}
+      />
       <Tabs.Screen
         name="groupTab"
         options={{

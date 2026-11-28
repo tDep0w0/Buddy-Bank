@@ -1,47 +1,70 @@
-# Phase 11 — not started
+# Phase 11 — Home, spending and shared UX foundations
 
-G01–G06 and H01–H18 remain **NOT STARTED**. Phase 11 may only begin after the Phase 7–10 PR is merged and local `main` matches `origin/main`. This document records the exact acceptance map and the local-only evidence standard; it is not a completion claim.
+**Status:** locally **IMPLEMENTED / TESTED** on `feat/phase11-ux-dashboard` from `main` `eb4de0dd43ed6a991d6111925171684d992d6015`. G01–G06 and H01–H18 have local helper/screen evidence. Hosted, authenticated-device and real accessibility/hardware acceptance remain **BLOCKED**. Phase 11 is not pushed, PR’d or merged at this checkpoint.
 
-Use complete authorized data for Home and spending. Do not sum only the loaded page, do not treat settlements as spending, do not relabel `reported`/`applied_legacy` as confirmed, and do not net debts across groups. Implement shared states, interaction patterns and pure helpers before visual/device acceptance. The Phase 7 launch smoke is not a visual, accessibility or performance pass for Phase 11.
+## Definitions
+
+- **IMPLEMENTED:** local code, screen, component or pure helper exists.
+- **TESTED:** deterministic local Vitest evidence exists; lint/typecheck/iOS export also passed.
+- **VERIFIED:** observed on approved hosted/device environment. Not claimed here.
+- **BLOCKED:** cannot be honestly verified locally; requires hosted project, accounts, provider/device approval or owner decision.
+
+## Local evidence
+
+| Evidence | Result |
+| --- | --- |
+| Frontend tests | `43 passed (43)` files, `253 passed (253)` tests in `759ms` |
+| Phase 11 delta | +21 files, +128 tests over Phase 10 (`125` across `22` files) |
+| State helpers | `13 passed (13)` files, `54 passed (54)` tests |
+| Service helpers | `7 passed (7)` files, `69 passed (69)` tests |
+| Theme helpers | `1 passed (1)` file, `5 passed (5)` tests |
+| Frontend lint | `npm run lint` passed, 0 errors; 2 pre-existing warnings (`profileTab/index.tsx`, `receiptImage.test.ts`) |
+| Frontend typecheck | `npm run typecheck` passed |
+| Expo dependencies | `npx expo install --check` → `Dependencies are up to date` |
+| Expo Doctor | `npx expo-doctor` → `18/18 checks passed. No issues detected!` |
+| iOS export | `npx expo export --platform ios` → `entry-265863e5c46fdcba50183aa1b85154a3.hbc` (4.41 MB) |
+
+Backend was unchanged in Phase 11; its Phase 10 evidence remains `251 passed, 4 warnings in 32.10s` against disposable PostgreSQL. See [test strategy](TEST-STRATEGY.md).
 
 ## G features
 
-| ID | Acceptance | Planned local evidence |
+| ID | Status | Acceptance and local evidence |
 | --- | --- | --- |
-| G01 | Home: real authorized totals/groups/activity, no placeholders | `services/home.ts` projection tests: all `/friends/summary` rows, net informational, pending reports excluded, archived labeled, deleted subjects unlinked, malformed decimal → error state |
-| G02 | Global Add Expense: eligible context selection and valid navigation | `services/eligibleContexts.ts`: active non-archived groups, direct context only for accepted friendship, reuse direct group, exact router params, actor-scoped clearing |
-| G03 | Recent activity: authorized details links, deleted/archived handling | `services/activityNavigation.ts`: expense link, deleted/unavailable no link, archived read-only, unknown actor historical copy, cent formatting |
-| G04 | Group balance cards: exact owed/receivable/settled with text labels | `services/groupBalanceCards.ts`: gross per group, no cross-group netting, zero → “Settled up”, legacy paid excluded/history-labeled, dedupe direct group by ID, text label not color-only |
-| G05 | Group activity ordering: recent activity, stable ties and new/archived behavior | `services/groupActivityOrder.ts`: `created_at DESC, id DESC`, stable tie merge, archived retained, new replaces stale, invalid cursor empty, no cross-group leakage |
-| G06 | Spending summaries: allocated/paid/group/refund totals separate from transfers | `services/spending.ts`: complete `user_group.expense`, payer/refund rows from full paged fetch, settlements never counted, `complete:false` hides total at cap; no complete global paid/refund aggregate endpoint exists |
+| G01 | IMPLEMENTED / TESTED | Home uses `projectHome` over the complete authorized global summary, group metadata and both payment-report directions. `home.test.ts` verifies every summary row, exact cents, net informational only, pending reports excluded from balances, archived/direct labels, malformed decimal → `unavailable` and no page-sum totals. Home screen itself is static-only evidence. |
+| G02 | IMPLEMENTED / TESTED | `eligibleContexts.ts` accepts only active non-archived groups and accepted friendships, reuses an existing direct group by ID and emits exact `/otherTab/addExpense` params (`groupId`, optional `directContext`). Home exposes the picker; no device flow claimed. |
+| G03 | IMPLEMENTED / TESTED | `activityNavigation.ts` links expense/group subjects, suppresses links for deleted/unavailable subjects, labels archived events read-only and preserves historical actor copy. Home renders these links with stable ordering. |
+| G04 | IMPLEMENTED / TESTED | `groupBalanceCards.ts` keeps gross per-group owed/receivable, zero → `Settled up`, text labels not color-only, legacy paid debt as history only, and dedupes direct groups by ID. No cross-group netting. |
+| G05 | IMPLEMENTED / TESTED | `groupActivityOrder.ts` dedupes by id and sorts `created_at DESC, id DESC` with stable ties. Home applies `sortActivity` to the fetched authorized page. Archived/new behavior is covered by pure tests; hosted refresh is BLOCKED. |
+| G06 | IMPLEMENTED / TESTED | `spending.ts` returns `null` unless the expense fetch is complete; transfers and settlement rows are excluded, refunds/payers use exact cents. The Spending screen drains pages to a safety cap and shows unavailable totals when truncated. No complete global paid/refund aggregate endpoint exists, so no global paid/refund total is displayed. |
 
 ## H features
 
-| ID | Acceptance | Planned local evidence |
+| ID | Status | Acceptance and local evidence |
 | --- | --- | --- |
-| H01 | Skeletons for list/dashboard | `state/viewState.ts`: initial vs refresh selection, busy accessible state |
-| H02 | Background refresh keeps content | `viewState.ts`: `hasLoaded && refreshing` keeps rows, no flicker |
-| H03 | Sync/invalidation across mutations/accounts | `state/sync.ts`: all related views invalidated, actor-scoped, account switch clears, focus refresh, no realtime claim |
-| H04 | Distinct actionable errors, no sensitive details | `state/errorMap.ts`: 401/403/404/409/410/412/422/503/timeouts strip tokens/URLs/UUIDs |
-| H05 | Contextual empty states | `strings.ts` + `StateView`: no groups/friends/activity/no-match/archived distinct |
-| H06 | Non-blocking success toasts | `state/toast.ts` + `ToastHost`: status role, dedupe, auto-dismiss, no success `Alert` |
-| H07 | Consequences in confirmations | `state/confirmation.ts`: delete/reversal/confirm/dispute/cancel/remove copy and destructive styling |
-| H08 | Unsaved-change guard | `state/dirty.ts` + `useUnsavedGuard`: form/draft scope, explicit discard, receipt working copy distinction |
-| H09 | Keyboard handling | `state/keyboard.ts`: decimal-pad/number-pad/search/default, labels and `maxLength` |
-| H10 | Safe areas/layout/text scaling | `state/layout.ts`: synthetic insets/widths/font scale, 44×44 targets, truncation |
-| H11 | Meaningful, optional haptics | `state/haptics.ts`: success/confirm/error only, setting off disables, no duplicates |
-| H12 | Shared design tokens/components | `theme/tokens.ts`: derive from existing `Colors`, no new palette/dependency, contrast mapping |
-| H13 | Motion with reduced motion | `state/motion.ts`: reduced → duration 0, normal bounded, no refresh animation |
-| H14 | System/manual theme | `theme/themeContext.tsx`: system scheme plus manual override, invalid persisted value ignored |
-| H15 | Consistent English UI | `state/strings.ts`: dictionary labels, no raw literals, `$0.00` formatting snapshot |
-| H16 | Receipt cache privacy | `services/imageCache.ts`: actor + durable path + version key, no signed URL persistence, logout clear |
-| H17 | Accessibility labels/states/focus | `state/a11y.ts` + `AccessiblePressable`: roles/states, 44×44, deterministic focus order, no color-only status |
-| H18 | Offline awareness without fake success | `state/offline.ts`: network/timeout keeps draft and idempotency key, uncertain outcome “not confirmed”, 409 refresh not replay |
+| H01 | IMPLEMENTED / TESTED | `viewState.ts` separates initial/refreshing/ready/empty/error/unavailable; `Skeleton.tsx` provides list and dashboard shapes. |
+| H02 | IMPLEMENTED / TESTED | `viewStateFor("refresh-start")` preserves `hasLoaded`; `StateView.tsx` keeps loaded rows mounted and shows an inline error on background refresh failure. |
+| H03 | IMPLEMENTED / TESTED | `sync.ts` maps each mutation to all affected views, keys versions by actor, exposes `invalidate`/`snapshot`/`isStale`/`clear`; `useSyncInvalidation.ts` refreshes on focus and clears on actor change. Hosted multi-account sync BLOCKED. |
+| H04 | IMPLEMENTED / TESTED | `errorMap.ts` classifies auth/permission/missing/conflict/gone/stale/validation/offline/server errors and strips tokens, URLs and UUIDs from details. Home/Spending render retry states. |
+| H05 | IMPLEMENTED / TESTED | `strings.ts` and `StateView.tsx` distinguish no groups, no friends, no activity, no matches and archived history. |
+| H06 | IMPLEMENTED / TESTED | `toast.ts` dedupes and expires messages; `ToastHost.tsx` provides role-based, auto-dismissing, non-blocking feedback. |
+| H07 | IMPLEMENTED / TESTED | `confirmation.ts` supplies delete/reversal/confirm/dispute/cancel/remove consequence copy with a destructive flag; `ConfirmDialog.tsx` uses it. |
+| H08 | IMPLEMENTED / TESTED | `dirty.ts` scopes baselines by actor/form/key and returns `allow`/`confirm`/`discard`; `useUnsavedGuard.ts` wraps `usePreventRemove`. The existing addExpense guard remains active for submitting/scanning/review states. |
+| H09 | IMPLEMENTED / TESTED | `keyboard.ts` supplies serializable numeric/text/search props; existing payment and amount inputs use decimal-pad and bounded note length. |
+| H10 | IMPLEMENTED / TESTED | `layout.ts` derives columns, padding, 44×44 hit targets and scaling from synthetic insets/width/fontScale; `Screen.tsx` uses `SafeAreaProvider`. Real notched/physical devices BLOCKED. |
+| H11 | IMPLEMENTED / TESTED | `haptics.ts` restricts events to success/confirm/error; `useHaptic.ts` degrades silently when hardware is absent. Real haptics BLOCKED. |
+| H12 | IMPLEMENTED / TESTED | `theme/tokens.ts` derives semantic tokens from existing `Colors` with no new palette/dependency; shared `Card`, `Screen`, `AccessiblePressable`, `StateView`, `Skeleton`, `ToastHost`, `ConfirmDialog` components are used by new screens. |
+| H13 | IMPLEMENTED / TESTED | `motion.ts` caps durations at 240 ms and returns zero with reduced motion; `useReducedMotion.ts` listens to the OS setting. Real OS setting verification BLOCKED. |
+| H14 | IMPLEMENTED / TESTED | `theme/theme.ts` resolves system/manual mode and rejects invalid persisted values; `ThemeProvider` exposes it. Settings-owned UI (I07) is still NOT STARTED. |
+| H15 | IMPLEMENTED / TESTED | `strings.ts` centralizes English labels/messages and formats `$0.00` exactly; no raw money literals in new totals. |
+| H16 | IMPLEMENTED / TESTED | `imageCache.ts` keys by actor + durable path + version and rejects signed/remote/temporary URIs; logout/switch clears scope. Real camera/gallery/storage BLOCKED. |
+| H17 | IMPLEMENTED / TESTED | `a11y.ts` returns serializable roles/states/values; `AccessiblePressable.tsx` enforces 44-point minimum and text status. Real VoiceOver/focus order BLOCKED. |
+| H18 | IMPLEMENTED / TESTED | `offline.ts` preserves drafts and idempotency keys on network/timeout, forbids replay after uncertain outcomes and requires refresh on 409. Hosted fault injection BLOCKED. |
 
 ## Honest limitations
 
-- **BLOCKED:** whole phase until merge; hosted multi-account sync; real device gesture/VoiceOver/contrast/haptic/reduced-motion/cache verification; approved provider extraction.
-- **Partial by dependency:** Settings-owned manual theme (I07), session guard (I10), profile cancel (I04) and storage/timeout lifecycle (T04/T05/T07) are later phases. Local helpers can be `TESTED`; hosted or Settings UI acceptance stays BLOCKED.
-- G06 global paid/refund totals will be shown as unavailable where no complete authorized projection exists; no partial total will be invented.
+- **BLOCKED:** hosted Supabase, Auth/RLS/RPC/Storage, generated types, migrations, multi-account sync, authenticated mobile E2E, physical device, real camera/gallery, real VoiceOver/contrast/haptic/reduced-motion/cache behavior, and approved provider extraction.
+- **NOT VERIFIED:** Home and Spending screens passed lint/typecheck/unit tests and iOS export; no authenticated visual acceptance is claimed.
+- **Partial by later-phase dependency:** manual theme lives in Settings (I07), session guard in I10, profile cancel in I04 and storage/timeout lifecycle in T04/T05/T07. Pure helpers are TESTED; their hosted/Settings UI acceptance stays BLOCKED or NOT STARTED.
+- No hosted write, deployment, public release, App Store/Play submission or Phase 12 work was performed.
 
-After implementation, replace this with exact `IMPLEMENTED`/`TESTED`/`VERIFIED`/`BLOCKED` statuses and test counts. Do not mark Phase 11 merged; it will remain an open feature branch plus optional draft PR.
+After Phase 11 review, keep this branch open. Do not claim VERIFIED or merge until the blocked hosted/device gates are satisfied under a separately approved plan.

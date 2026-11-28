@@ -117,6 +117,18 @@ export default function Layout() {
       />
 
       <Stack.Screen
+        name="spending"
+        options={{
+          headerShown: true,
+          title: "Spending",
+          headerTitleAlign: "center",
+          headerStyle: { backgroundColor: Colors.background },
+          headerTitleStyle: { color: "white", fontSize: 18, fontWeight: "600" },
+          headerTintColor: Colors.primary,
+        }}
+      />
+
+      <Stack.Screen
         name="expense-detail/index"
         options={{
           headerShown: true,
