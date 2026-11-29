@@ -1,6 +1,10 @@
+import AccessiblePressable from "@/components/common/AccessiblePressable";
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   View,
+  ScrollView,
   Text,
   StyleSheet,
   TouchableOpacity,
@@ -10,7 +14,6 @@ import {
   TextInput,
 } from "react-native";
 import { router, useNavigation } from "expo-router";
-import { Colors } from "../../../constants/colors";
 import { AvatarValue } from "@/types/avatar";
 import AvatarPicker from "@/components/appTab/AvatarPhotoPicker";
 import ProfileInfoTF from "@/components/appTab/ProfileInfo";
@@ -38,6 +41,8 @@ import {
 type UserUpdate = Database["public"]["Tables"]["user"]["Update"];
 
 export default function ProfileTab() {
+  const { tokens: { colors: themeColors, font }, mode, setMode } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation();
 
   const [uid, setUid] = useState<string | null>(null);
@@ -203,9 +208,9 @@ export default function ProfileTab() {
         </TouchableOpacity>
       ),
       headerBackTitleVisible: false,
-      headerTintColor: Colors.primary,
+      headerTintColor: themeColors.primary,
     });
-  }, [navigation, isEditing, saving, handleSave]);
+  }, [navigation, isEditing, saving, handleSave, styles.headerButton, themeColors.primary]);
 
   const doSignOut = async () => {
     try {
@@ -223,13 +228,13 @@ export default function ProfileTab() {
   if (loading) {
     return (
       <View style={[styles.container, { justifyContent: "center" }]}>
-        <ActivityIndicator color={Colors.primary} />
+        <ActivityIndicator color={themeColors.primary} />
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={{ backgroundColor: themeColors.background }} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       {/* Avatar */}
       <AvatarPicker avatar={avatar} onChangeAvatar={(a) => setAvatar(a)} />
 
@@ -245,7 +250,7 @@ export default function ProfileTab() {
         value={name}
         editable={isEditing && canEdit}
         onChangeText={setName}
-        symbol={<Person width={20} height={20} fill="white" />}
+        symbol={<Person width={20} height={20} fill={themeColors.text} />}
       />
 
       {/* Username */}
@@ -254,7 +259,7 @@ export default function ProfileTab() {
         value={username}
         editable={isEditing && canEdit}
         onChangeText={setUsername}
-        symbol={<UserNameIcon width={20} height={20} fill="white" />}
+        symbol={<UserNameIcon width={20} height={20} fill={themeColors.text} />}
       />
 
       {/* Email (read-only) */}
@@ -262,19 +267,26 @@ export default function ProfileTab() {
         title="Email"
         value={email}
         editable={false}
-        symbol={<MailIcon width={20} height={20} fill="white" />}
+        symbol={<MailIcon width={20} height={20} fill={themeColors.text} />}
       />
 
       {/* Change password */}
       <ActionButton
-        symbol={<LockIcon width={20} height={20} fill={Colors.background} />}
+        symbol={<LockIcon width={20} height={20} fill={themeColors.background} />}
         type="change"
         onPress={() => setPwdModalVisible(true)}
       />
 
+      <View style={styles.preference}>
+        <Text accessibilityRole="header" style={{ color: themeColors.text, fontSize: font.heading, fontWeight: "600" }}>Appearance</Text>
+        <View style={styles.preferenceRow}>
+          {(["system", "light", "dark"] as const).map((option) => <AccessiblePressable key={option} label={option[0].toUpperCase() + option.slice(1)} variant="secondary" selected={mode === option} onPress={() => setMode(option)} />)}
+        </View>
+      </View>
+
       {/* Logout */}
       <ActionButton
-        symbol={<LogOutIcon width={20} height={20} fill={Colors.red} />}
+        symbol={<LogOutIcon width={20} height={20} fill={themeColors.danger} />}
         type="logout"
         onPress={() => setLogoutVisible(true)}
       />
@@ -301,7 +313,7 @@ export default function ProfileTab() {
             <Text style={styles.modalTitle}>Change Password</Text>
             <TextInput
               placeholder="New password"
-              placeholderTextColor={Colors.textGray}
+              placeholderTextColor={themeColors.placeholder}
               secureTextEntry
               style={styles.modalInput}
               value={newPwd}
@@ -309,7 +321,7 @@ export default function ProfileTab() {
             />
             <TextInput
               placeholder="Confirm new password"
-              placeholderTextColor={Colors.textGray}
+              placeholderTextColor={themeColors.placeholder}
               secureTextEntry
               style={styles.modalInput}
               value={confirmPwd}
@@ -318,7 +330,7 @@ export default function ProfileTab() {
 
             <View style={styles.modalFooter}>
               <TouchableOpacity onPress={() => setPwdModalVisible(false)}>
-                <Text style={[styles.modalBtn, { color: Colors.textGray }]}>Cancel</Text>
+                <Text style={[styles.modalBtn, { color: themeColors.muted }]}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={async () => {
@@ -346,7 +358,7 @@ export default function ProfileTab() {
                 }}
                 disabled={changingPwd}
               >
-                <Text style={[styles.modalBtn, { color: Colors.primary }]}>
+                <Text style={[styles.modalBtn, { color: themeColors.primary }]}>
                   {changingPwd ? "Changing..." : "Save"}
                 </Text>
               </TouchableOpacity>
@@ -354,26 +366,28 @@ export default function ProfileTab() {
           </View>
         </View>
       </Modal>
-    </View>
+    </ScrollView>
   );
 }
 
 // styles
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
     alignItems: "center",
-    backgroundColor: Colors.background,
-    paddingTop: 20,
+    backgroundColor: themeColors.background,
+    paddingVertical: 20,
   },
+  preference: { width: "90%", gap: 12, padding: 16, borderRadius: 12, backgroundColor: themeColors.surface, marginVertical: 12 },
+  preferenceRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   headerButton: {
-    color: Colors.primary,
+    color: themeColors.primary,
     marginRight: 4,
     fontSize: 18,
     fontWeight: "600",
   },
   missingNotice: {
-    color: "#ffcc80",
+    color: themeColors.warning,
     fontSize: 13,
     textAlign: "center",
     marginHorizontal: 24,
@@ -383,26 +397,26 @@ const styles = StyleSheet.create({
   // modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: themeColors.overlay,
     justifyContent: "center",
     alignItems: "center",
   },
   modalBox: {
     width: "85%",
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     padding: 16,
   },
   modalTitle: {
-    color: "white",
+    color: themeColors.text,
     fontSize: 18,
     fontWeight: "700",
     marginBottom: 12,
     textAlign: "center",
   },
   modalInput: {
-    backgroundColor: "rgba(255,255,255,0.05)",
-    color: "white",
+    backgroundColor: themeColors.secondary,
+    color: themeColors.text,
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,

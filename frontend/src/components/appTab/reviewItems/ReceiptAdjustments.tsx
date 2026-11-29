@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { Colors } from "@/constants/colors";
 import { formatCents, parseNonNegativeMoneyToCents } from "@/services/money";
 import type { ReceiptTotals } from "@/services/receiptDrafts";
 
@@ -10,6 +11,7 @@ const FIELDS: [keyof ReceiptTotals, string][] = [
 ];
 
 export default function ReceiptAdjustments({ totals, onChange }: { totals: ReceiptTotals; onChange: (totals: ReceiptTotals) => void }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Receipt adjustments · USD</Text>
@@ -27,12 +29,12 @@ export default function ReceiptAdjustments({ totals, onChange }: { totals: Recei
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: Colors.surface, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: Colors.border, marginBottom: 14 },
-  title: { color: "#fff", fontWeight: "700", marginBottom: 10 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  card: { backgroundColor: themeColors.surface, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: themeColors.border, marginBottom: 14 },
+  title: { color: themeColors.text, fontWeight: "700", marginBottom: 10 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   field: { width: "47%" },
-  label: { color: Colors.textGray, fontSize: 12, marginBottom: 4 },
-  input: { color: "#fff", borderWidth: 1, borderColor: Colors.border, borderRadius: 8, padding: 8 },
-  warning: { color: "#ffcf7a", marginTop: 10 },
+  label: { color: themeColors.muted, fontSize: 12, marginBottom: 4 },
+  input: { color: themeColors.text, borderWidth: 1, borderColor: themeColors.border, borderRadius: 8, padding: 8 },
+  warning: { color: themeColors.warning, marginTop: 10 },
 });

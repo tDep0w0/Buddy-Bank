@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
@@ -11,7 +13,6 @@ import {
 import { Stack, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Colors } from "../../constants/colors";
 import GroupNameInput from "@/components/appTab/GroupNameInput";
 import FriendsSelector, {
   SelectableFriend,
@@ -21,12 +22,16 @@ import { createGroup } from "@/services/groupManagement";
 import { useReviewActor, reviewStore } from "@/services/reviewStore";
 
 export default function CreateGroup() {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const actor = useReviewActor();
-  if (!actor) return <View style={styles.container}><Text style={{ color: "white" }}>Sign in to create a group.</Text></View>;
+  if (!actor) return <View style={styles.container}><Text style={{ color: themeColors.text }}>Sign in to create a group.</Text></View>;
   return <CreateGroupForm key={actor} userId={actor} />;
 }
 
 const CreateGroupForm = ({ userId }: { userId: string }) => {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [groupName, setGroupName] = useState<string>("");
   const [friends, setFriends] = useState<SelectableFriend[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -106,7 +111,7 @@ const CreateGroupForm = ({ userId }: { userId: string }) => {
             <Pressable onPress={handleCreate} disabled={submitting}>
               <Text
                 style={{
-                  color: submitting ? Colors.textGray : Colors.primary,
+                  color: submitting ? themeColors.muted : themeColors.primary,
                   fontSize: 18,
                   fontWeight: "600",
                 }}
@@ -121,18 +126,18 @@ const CreateGroupForm = ({ userId }: { userId: string }) => {
       <View style={styles.header}>
         <GroupNameInput value={groupName} onChange={setGroupName} />
       </View>
-      <Text style={{ color: Colors.textGray, padding: 12 }}>Selected friends will receive invitations. Only you join immediately.</Text>
+      <Text style={{ color: themeColors.muted, padding: 12 }}>Selected friends will receive invitations. Only you join immediately.</Text>
 
       <View style={{ position: "relative", width: "90%", height: 75 }}>
         <Ionicons
           name="search"
           size={24}
-          color={Colors.textGray}
+          color={themeColors.muted}
           style={{ position: "absolute", top: "22%", left: 16, zIndex: 1 }}
         />
         <TextInput
           placeholder="Search friend by name"
-          placeholderTextColor={Colors.textGray}
+          placeholderTextColor={themeColors.placeholder}
           style={styles.search}
           value={search}
           onChangeText={setSearch}
@@ -140,7 +145,7 @@ const CreateGroupForm = ({ userId }: { userId: string }) => {
       </View>
 
       {loadingFriends ? (
-        <ActivityIndicator color={Colors.primary} style={{ marginTop: 16 }} />
+        <ActivityIndicator color={themeColors.primary} style={{ marginTop: 16 }} />
       ) : (
         <FriendsSelector
           friends={filteredFriends}
@@ -153,10 +158,10 @@ const CreateGroupForm = ({ userId }: { userId: string }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
     flexDirection: "column",
     alignItems: "center",
   },
@@ -169,13 +174,13 @@ const styles = StyleSheet.create({
   },
   search: {
     borderWidth: 1,
-    borderColor: Colors.textGray,
+    borderColor: themeColors.muted,
     borderRadius: 12,
     paddingHorizontal: 18,
     paddingVertical: 18,
     fontSize: 18,
     fontWeight: "400",
-    color: "white",
+    color: themeColors.text,
     paddingLeft: "13%",
   },
 });

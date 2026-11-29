@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
 import { View, TouchableOpacity, StyleSheet, Image } from "react-native";
-import { Colors } from "@/constants/colors";
 import CameraIcon from "../../../assets/images/camera.svg";
 import ImagePickerModal from "./PhotoPickerModal";
 import { AvatarValue } from "@/types/avatar";
@@ -15,9 +16,11 @@ export default function AvatarPicker({
   avatar,
   onChangeAvatar,
 }: AvatarPickerProps) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [modalVisible, setModalVisible] = useState(false);
   const renderAvatar = () => {
-   
+
     if (!avatar) {
       return <View style={styles.placeholder} />;
     }
@@ -48,7 +51,7 @@ export default function AvatarPicker({
         {renderAvatar()}
 
         <View style={styles.cameraButton}>
-          <CameraIcon width={22} height={22} fill="white" />
+          <CameraIcon width={22} height={22} fill={themeColors.text} />
         </View>
       </TouchableOpacity>
 
@@ -64,7 +67,7 @@ export default function AvatarPicker({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     position: "relative",
     width: 120,
@@ -77,7 +80,7 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: 60,
     borderWidth: 2,
-    borderColor: Colors.primary,
+    borderColor: themeColors.primary,
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
@@ -86,21 +89,21 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
     borderRadius: 60,
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderWidth: 2,
-    borderColor: Colors.primary,
+    borderColor: themeColors.primary,
   },
   cameraButton: {
     position: "absolute",
     bottom: 0,
     right: 0,
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     width: 36,
     height: 36,
     borderRadius: 18,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 2,
-    borderColor: Colors.background,
+    borderColor: themeColors.background,
   },
 });

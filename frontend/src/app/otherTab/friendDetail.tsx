@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -12,7 +14,6 @@ import {
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
-import { Colors } from "@/constants/colors";
 import ActivityList from "@/components/appTab/activity/ActivityList";
 import type { ActivityRead } from "@/services/activity";
 import {
@@ -33,6 +34,7 @@ import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 import { reviewStore, useReviewActor } from "@/services/reviewStore";
 
 export default function FriendDetailScreen() {
+  const styles = useThemedStyles(createStyles);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const actor = useReviewActor();
   if (!actor || typeof id !== "string") {
@@ -42,6 +44,8 @@ export default function FriendDetailScreen() {
 }
 
 function FriendDetailView({ friendId, actor }: { friendId: string; actor: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [detail, setDetail] = useState<FriendDetail | null>(null);
   const [activity, setActivity] = useState<ActivityRead[]>([]);
   const [reports, setReports] = useState<PaymentReportItem[]>([]);
@@ -132,7 +136,7 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
     );
   };
 
-  if (loading) return <View style={styles.centered}><ActivityIndicator color={Colors.primary} size="large" /></View>;
+  if (loading) return <View style={styles.centered}><ActivityIndicator color={themeColors.primary} size="large" /></View>;
   if (error || !detail) return <View style={styles.centered}>
     <Text accessibilityRole="alert" style={styles.error}>{error || "Friend details are unavailable."}</Text>
     <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => void load()}>
@@ -152,7 +156,7 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={themeColors.primary} />}
     >
       <View style={styles.profile}>
         {uri ? <Image source={{ uri }} style={styles.avatar} /> : (
@@ -227,33 +231,33 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: themeColors.background },
   content: { padding: 16, paddingBottom: 36 },
-  centered: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: Colors.background, padding: 24 },
-  error: { color: Colors.red, textAlign: "center", marginBottom: 16 },
-  retryButton: { backgroundColor: Colors.primary, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 },
-  retryText: { color: Colors.background, fontWeight: "700" },
+  centered: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: themeColors.background, padding: 24 },
+  error: { color: themeColors.danger, textAlign: "center", marginBottom: 16 },
+  retryButton: { backgroundColor: themeColors.primary, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 },
+  retryText: { color: themeColors.onPrimary, fontWeight: "700" },
   profile: { flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 18 },
-  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: Colors.primary, alignItems: "center", justifyContent: "center" },
-  avatarText: { color: Colors.background, fontSize: 24, fontWeight: "700" },
+  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: themeColors.primary, alignItems: "center", justifyContent: "center" },
+  avatarText: { color: themeColors.onPrimary, fontSize: 24, fontWeight: "700" },
   profileInfo: { flex: 1 },
-  title: { color: "white", fontSize: 22, fontWeight: "700" },
-  sectionTitle: { color: "white", fontSize: 18, fontWeight: "700", marginTop: 18, marginBottom: 10 },
-  balanceCard: { backgroundColor: Colors.surface, borderRadius: 14, padding: 16 },
-  payable: { color: "#ff8f8f", marginTop: 4 },
-  receivable: { color: Colors.primary, marginTop: 4 },
-  muted: { color: Colors.textGray, fontSize: 13, lineHeight: 18, marginTop: 6 },
+  title: { color: themeColors.text, fontSize: 22, fontWeight: "700" },
+  sectionTitle: { color: themeColors.text, fontSize: 18, fontWeight: "700", marginTop: 18, marginBottom: 10 },
+  balanceCard: { backgroundColor: themeColors.surface, borderRadius: 14, padding: 16 },
+  payable: { color: themeColors.danger, marginTop: 4 },
+  receivable: { color: themeColors.primary, marginTop: 4 },
+  muted: { color: themeColors.muted, fontSize: 13, lineHeight: 18, marginTop: 6 },
   actions: { flexDirection: "row", gap: 12, marginTop: 16 },
-  primaryButton: { flex: 1, backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  primaryText: { color: Colors.background, fontWeight: "700" },
-  removeButton: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: Colors.red, paddingVertical: 12, alignItems: "center" },
-  removeText: { color: Colors.red, fontWeight: "700" },
-  groupCard: { backgroundColor: Colors.surface, borderRadius: 12, padding: 14, marginBottom: 10 },
-  groupTitle: { color: "white", fontWeight: "700", fontSize: 16 },
+  primaryButton: { flex: 1, backgroundColor: themeColors.primary, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  primaryText: { color: themeColors.onPrimary, fontWeight: "700" },
+  removeButton: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: themeColors.danger, paddingVertical: 12, alignItems: "center" },
+  removeText: { color: themeColors.danger, fontWeight: "700" },
+  groupCard: { backgroundColor: themeColors.surface, borderRadius: 12, padding: 14, marginBottom: 10 },
+  groupTitle: { color: themeColors.text, fontWeight: "700", fontSize: 16 },
   debtBlock: { marginTop: 6 },
-  debtLine: { color: Colors.textGray, fontSize: 13 },
-  pendingLine: { color: Colors.textGray, fontSize: 12, marginTop: 3 },
-  actionHint: { color: Colors.primary, fontSize: 12, marginTop: 3 },
+  debtLine: { color: themeColors.muted, fontSize: 13 },
+  pendingLine: { color: themeColors.muted, fontSize: 12, marginTop: 3 },
+  actionHint: { color: themeColors.primary, fontSize: 12, marginTop: 3 },
   historySection: { marginTop: 8 },
 });

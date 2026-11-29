@@ -1,25 +1,12 @@
-import { Colors } from "../../../constants/colors";
 import { Stack } from "expo-router";
+import { useStackOptions } from "@/theme/navigation";
 
 export default function Layout() {
+  const options = useStackOptions();
   return (
-    <Stack
-      screenOptions={{
-        headerShown: true,
-        title:"Profile",
-        headerTitleAlign: "center",
-        headerStyle: {
-            backgroundColor: Colors.background,     
-        },
-        headerTitleStyle: {
-          color: "white",
-          fontSize: 18,
-          fontWeight: "600",
-        },
-        headerTintColor: "white",
-      }}
-    />
-
-    
+    <Stack screenOptions={options}>
+      <Stack.Screen name="index" options={{ title: "Profile" }} />
+      <Stack.Screen name="editProfile" options={{ title: "Edit profile" }} />
+    </Stack>
   );
 }

@@ -1,14 +1,15 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet, TouchableWithoutFeedback } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '@/constants/colors'
 
 interface EditNDeleteModalProps {
   isVisible: boolean;
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
-  position: { x: number; y: number }; 
+  position: { x: number; y: number };
 }
 
 const EditNDeleteModal: React.FC<EditNDeleteModalProps> = ({
@@ -18,6 +19,8 @@ const EditNDeleteModal: React.FC<EditNDeleteModalProps> = ({
   onDelete,
   position,
 }) => {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <Modal
       animationType="fade"
@@ -33,7 +36,7 @@ const EditNDeleteModal: React.FC<EditNDeleteModalProps> = ({
                 onEdit();
                 onClose();
               }}>
-              <Ionicons name="create" size={24} color="white" />
+              <Ionicons name="create" size={24} color={themeColors.text} />
               <Text style={styles.optionText}>Edit</Text>
             </TouchableOpacity>
 
@@ -43,7 +46,7 @@ const EditNDeleteModal: React.FC<EditNDeleteModalProps> = ({
                 onDelete();
                 onClose();
               }}>
-              <Ionicons name="trash" size={24} color="red" />
+              <Ionicons name="trash" size={24} color={themeColors.danger} />
               <Text style={styles.delText}>Delete</Text>
             </TouchableOpacity>
           </View>
@@ -53,20 +56,20 @@ const EditNDeleteModal: React.FC<EditNDeleteModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   modalOverlay: {
     flex: 1,
     // justifyContent: 'center',
     // alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: themeColors.overlay,
   },
   modalContainer: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 12,
     position: 'absolute',
-    width: 150, 
+    width: 150,
   },
   option: {
     flexDirection: 'row',
@@ -77,12 +80,12 @@ const styles = StyleSheet.create({
   optionText: {
     marginLeft: 10,
     fontSize: 18,
-    color: 'white'
+    color: themeColors.text
   },
   delText: {
     marginLeft: 10,
     fontSize: 18,
-    color: 'red'
+    color: themeColors.danger
   },
 });
 

@@ -1,10 +1,13 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Image, Text, View } from "react-native";
-import { Colors } from "@/constants/colors";
 import { useLocalSearchParams } from "expo-router";
 import { getReceiptSignedUrl } from "@/services/receipt";
 
 export default function ExpenseDetailViewReceipt() {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { receiptPath, groupId } = useLocalSearchParams<{
     receiptPath?: string;
     groupId?: string;
@@ -50,17 +53,17 @@ export default function ExpenseDetailViewReceipt() {
         {signedUrl ? (
           <Image source={{ uri: signedUrl }} style={styles.img} resizeMode="contain" />
         ) : error ? (
-          <Text style={{ color: "white" }}>{error}</Text>
+          <Text style={{ color: themeColors.text }}>{error}</Text>
         ) : (
-          <ActivityIndicator color={Colors.primary} />
+          <ActivityIndicator color={themeColors.primary} />
         )}
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   img: { width: "100%", height: "100%" },
 });

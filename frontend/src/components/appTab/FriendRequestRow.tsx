@@ -1,5 +1,6 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Colors } from "@/constants/colors";
 
 interface Props {
   name: string;
@@ -20,6 +21,8 @@ export default function FriendRequestRow({
   onDecline,
   onCancel,
 }: Props) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const displayName = name.trim() || "Buddy-Bank user";
   const uri = image_url?.startsWith("https://") ? image_url : null;
   return (
@@ -39,7 +42,7 @@ export default function FriendRequestRow({
             <Text style={styles.declineText}>Decline</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.accept} accessibilityRole="button" disabled={busy} onPress={onAccept}>
-            {busy ? <ActivityIndicator color={Colors.background} /> : <Text style={styles.acceptText}>Accept</Text>}
+            {busy ? <ActivityIndicator color={themeColors.onPrimary} /> : <Text style={styles.acceptText}>Accept</Text>}
           </TouchableOpacity>
         </> : (
           <TouchableOpacity style={styles.decline} accessibilityRole="button" disabled={busy} onPress={onCancel}>
@@ -51,17 +54,17 @@ export default function FriendRequestRow({
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: Colors.surface, borderRadius: 14, padding: 14, marginBottom: 14 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  card: { backgroundColor: themeColors.surface, borderRadius: 14, padding: 14, marginBottom: 14 },
   header: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
-  avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: Colors.primary, alignItems: "center", justifyContent: "center", marginRight: 12 },
-  avatarText: { color: "white", fontWeight: "700" },
+  avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: themeColors.primary, alignItems: "center", justifyContent: "center", marginRight: 12 },
+  avatarText: { color: themeColors.text, fontWeight: "700" },
   info: { flex: 1 },
-  name: { color: "white", fontSize: 16, fontWeight: "600" },
-  status: { color: Colors.textGray, fontSize: 13, marginTop: 2 },
+  name: { color: themeColors.text, fontSize: 16, fontWeight: "600" },
+  status: { color: themeColors.muted, fontSize: 13, marginTop: 2 },
   actions: { flexDirection: "row", justifyContent: "space-between" },
-  decline: { borderWidth: 1, borderColor: Colors.red, paddingVertical: 12, paddingHorizontal: 24, borderRadius: 12 },
-  declineText: { color: Colors.red, fontWeight: "600" },
-  accept: { backgroundColor: Colors.primary, paddingVertical: 12, paddingHorizontal: 24, borderRadius: 12 },
-  acceptText: { color: Colors.background, fontWeight: "600" },
+  decline: { borderWidth: 1, borderColor: themeColors.danger, paddingVertical: 12, paddingHorizontal: 24, borderRadius: 12 },
+  declineText: { color: themeColors.danger, fontWeight: "600" },
+  accept: { backgroundColor: themeColors.primary, paddingVertical: 12, paddingHorizontal: 24, borderRadius: 12 },
+  acceptText: { color: themeColors.onPrimary, fontWeight: "600" },
 });

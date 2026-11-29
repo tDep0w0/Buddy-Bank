@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, StyleSheet, TextInput } from 'react-native';
-import { Colors } from '@/constants/colors';
 
 type Props = {
   value: string;
@@ -9,6 +10,8 @@ type Props = {
 };
 
 export const AmountHeader: React.FC<Props> = ({ value, onAmountChange, editable = true }) => {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <Text style={styles.label}>TOTAL BILL</Text>
@@ -18,12 +21,12 @@ export const AmountHeader: React.FC<Props> = ({ value, onAmountChange, editable 
           value={value}
           editable={editable}
           onChangeText={(t) => {
-            const normalized = t.replace(',', '.'); 
+            const normalized = t.replace(',', '.');
             onAmountChange(normalized);
           }}
           keyboardType="decimal-pad"
           placeholder="0.00"
-          placeholderTextColor={Colors.textGray}
+          placeholderTextColor={themeColors.placeholder}
           style={styles.input}
         />
 
@@ -32,13 +35,13 @@ export const AmountHeader: React.FC<Props> = ({ value, onAmountChange, editable 
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     alignItems: 'center',
     paddingTop: 14,
   },
   label: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     letterSpacing: 1.4,
     marginBottom: 4,
     fontSize: 14,
@@ -49,15 +52,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   currency: {
-    fontSize: 56,
+    fontSize: 30,
     fontWeight: '600',
-    color: Colors.textGray,
+    color: themeColors.muted,
   },
   input: {
-    fontSize: 56,
+    fontSize: 30,
     fontWeight: '800',
     minWidth: 140,
-    color: 'white',
+    color: themeColors.text,
     textAlign: 'center',
   },
 });

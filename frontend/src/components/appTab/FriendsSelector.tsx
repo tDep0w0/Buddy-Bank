@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from "react";
 import {
   View,
@@ -8,7 +10,6 @@ import {
   Image,
   StyleSheet,
 } from "react-native";
-import { Colors } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 
 export type SelectableFriend = {
@@ -32,6 +33,8 @@ const FriendsSelector = ({
   onToggle,
   loading,
 }: Props) => {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const selectedFriends = friends.filter((f) => selectedIds.includes(f.id));
 
   const renderSelected = () => (
@@ -59,7 +62,7 @@ const FriendsSelector = ({
               style={styles.removeIcon}
               onPress={() => onToggle(friend.id)}
             >
-              <Ionicons name="close-circle" size={18} color="red" />
+              <Ionicons name="close-circle" size={18} color={themeColors.danger} />
             </TouchableOpacity>
           </View>
           <Text style={styles.nameSmall}>{getFirstName(friend.name)}</Text>
@@ -88,13 +91,13 @@ const FriendsSelector = ({
           style={[
             styles.circle,
             {
-              backgroundColor: isSelected ? Colors.primary : Colors.background,
-              borderColor: isSelected ? Colors.primary : Colors.textGray,
+              backgroundColor: isSelected ? themeColors.primary : themeColors.background,
+              borderColor: isSelected ? themeColors.primary : themeColors.muted,
             },
           ]}
         >
           {isSelected && (
-            <Ionicons name="checkmark" size={25} color={Colors.background} />
+            <Ionicons name="checkmark" size={25} color={themeColors.onPrimary} />
           )}
         </View>
       </TouchableOpacity>
@@ -121,7 +124,7 @@ const FriendsSelector = ({
 
 export default FriendsSelector;
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
     width: "93%",
@@ -144,19 +147,19 @@ const styles = StyleSheet.create({
     height: 70,
     borderRadius: 40,
     borderWidth: 3,
-    borderColor: Colors.primary,
+    borderColor: themeColors.primary,
   },
   nameSmall: {
     fontSize: 16,
     marginTop: 4,
-    color: "white",
+    color: themeColors.text,
     textAlign: "center",
   },
   removeIcon: {
     position: "absolute",
     top: -5,
     right: -5,
-    backgroundColor: "white",
+    backgroundColor: themeColors.secondary,
     borderRadius: 10,
   },
   friendItem: {
@@ -166,8 +169,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   friendItemSelected: {
-    backgroundColor: "rgb(30,35,31)",
-    borderColor: "rgb(30,35,31)",
+    backgroundColor: themeColors.secondary,
+    borderColor: themeColors.border,
     borderRadius: 20,
   },
   avatar: {
@@ -180,7 +183,7 @@ const styles = StyleSheet.create({
   name: {
     flex: 1,
     fontSize: 18,
-    color: "white",
+    color: themeColors.text,
     fontWeight: "500",
   },
   circle: {
@@ -188,11 +191,11 @@ const styles = StyleSheet.create({
     height: 30,
     borderRadius: 20,
     borderWidth: 2,
-    borderColor: Colors.textGray,
+    borderColor: themeColors.muted,
     marginRight: 12,
   },
   empty: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     textAlign: "center",
     paddingTop: 24,
   },

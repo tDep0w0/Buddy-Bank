@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, TextInput, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '@/constants/colors';
 
 type Props = {
   value: string;
@@ -10,27 +11,29 @@ type Props = {
 };
 
 export const DescriptionField: React.FC<Props> = ({ value, onChange, onNotesPress }) => {
-  const inputBg = Colors.surface;
-  const border = Colors.border;
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const inputBg = themeColors.surface;
+  const border = themeColors.border;
   return (
     <View style={styles.row}>
       <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: border }]}>
         <TextInput
           placeholder="What is this for?"
-          placeholderTextColor={Colors.textGray}
+          placeholderTextColor={themeColors.placeholder}
           value={value}
           onChangeText={onChange}
           style={styles.input}
         />
       </View>
       <Pressable onPress={onNotesPress} style={[styles.iconBtn, { backgroundColor: inputBg, borderColor: border }]}>
-        <Ionicons name="chatbox-outline" color='white' size={24} />
+        <Ionicons name="chatbox-outline" color={themeColors.text} size={24} />
       </Pressable>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: 12,
@@ -43,7 +46,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   input: {
-    color: 'white',
+    color: themeColors.text,
     paddingVertical: 16,
     fontSize: 18,
   },

@@ -1,8 +1,9 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 // src/components/appTab/GroupScreenExpandButton.tsx
 import React from "react";
 import { View, FlatList, StyleSheet, RefreshControl } from "react-native";
 import GroupRow from "../appTab/GroupRow";
-import { Colors } from "../../constants/colors";
 import { router } from "expo-router";
 
 type Group = {
@@ -10,7 +11,7 @@ type Group = {
   name: string;
   status: "You are owed" | "You owe" | "Settled up";
   amount?: string;
-  type: "group" | "friend"; 
+  type: "group" | "friend";
   image_url?: string | null;
   archived_at?: string | null;
 };
@@ -22,6 +23,8 @@ type Props = {
 };
 
 export default function GroupScreenExpanButton({ groups, refreshing = false, onRefresh }: Props) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <FlatList
@@ -34,7 +37,7 @@ export default function GroupScreenExpanButton({ groups, refreshing = false, onR
           />
         )}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={themeColors.primary} />
         }
         ListEmptyComponent={
           <View style={{ paddingVertical: 20 }} />
@@ -45,9 +48,9 @@ export default function GroupScreenExpanButton({ groups, refreshing = false, onR
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
   },
 });

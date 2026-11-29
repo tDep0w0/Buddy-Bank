@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Colors } from "@/constants/colors";
 import ExpenseHero from "@/components/appTab/expense-detail/ExpenseHero";
 import ItemsCard, { DetailItem } from "@/components/appTab/expense-detail/ItemCard";
 import SplitBreakdownCard, { SplitRow } from "@/components/appTab/expense-detail/SplitBreakdownCard";
@@ -18,6 +19,7 @@ import { createLatestRequest } from "@/services/latestRequest";
 import type { ExpenseReadDto } from "@/types/expenseApi";
 
 export default function ExpenseDetailScreen() {
+  const styles = useThemedStyles(createStyles);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const actor = useReviewActor();
   if (!actor || typeof id !== "string") return <View style={styles.center}><Text style={styles.error}>Sign in and select an expense.</Text></View>;
@@ -25,6 +27,8 @@ export default function ExpenseDetailScreen() {
 }
 
 function ExpenseDetail({ id, actorId }: { id: string; actorId: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [expense, setExpense] = useState<ExpenseReadDto | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [refunds, setRefunds] = useState<Refund[]>([]);
@@ -67,7 +71,7 @@ function ExpenseDetail({ id, actorId }: { id: string; actorId: string }) {
     })(); } },
   ]);
 
-  if (loading) return <View style={styles.center}><ActivityIndicator color={Colors.primary} size="large" /></View>;
+  if (loading) return <View style={styles.center}><ActivityIndicator color={themeColors.primary} size="large" /></View>;
   if (error || !expense) return <View style={styles.center}><Text style={styles.error}>{error || "Expense not found."}</Text><TouchableOpacity onPress={() => void load()}><Text style={styles.retry}>Retry</Text></TouchableOpacity></View>;
 
   const items: DetailItem[] = expense.items.map((item) => ({
@@ -125,6 +129,8 @@ function RefundForm({ expense, revision, refunds, names, actorId, done, cancel }
   expense: ExpenseReadDto; revision: string; refunds: Refund[]; names: Record<string, string>; actorId: string;
   done: () => void; cancel: () => void;
 }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [day, setDay] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [amounts, setAmounts] = useState<Record<string, string>>({});
@@ -169,7 +175,7 @@ function RefundForm({ expense, revision, refunds, names, actorId, done, cancel }
     {!locked ? <>
       <TouchableOpacity onPress={() => setAmounts(Object.fromEntries(payers.map(({ id, left }) => [id, formatCents(left)])))}><Text style={styles.retry}>Fill full remaining refund</Text></TouchableOpacity>
       <OccurrenceDatePicker value={day} onChange={setDay} label="Refund date" />
-      <TextInput style={styles.input} accessibilityLabel="Refund note" placeholder="Optional note" placeholderTextColor={Colors.textGray} maxLength={500} value={note} onChangeText={setNote} />
+      <TextInput style={styles.input} accessibilityLabel="Refund note" placeholder="Optional note" placeholderTextColor={themeColors.placeholder} maxLength={500} value={note} onChangeText={setNote} />
     </> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <TouchableOpacity disabled={busy} onPress={() => void submit()}><Text style={styles.retry}>{busy ? "Saving…" : intent.current ? "Retry same refund" : "Save refund"}</Text></TouchableOpacity>
@@ -177,14 +183,14 @@ function RefundForm({ expense, revision, refunds, names, actorId, done, cancel }
   </View>;
 }
 
-const styles = StyleSheet.create({
-  input: { color: "white", padding: 10, backgroundColor: Colors.surface, marginBottom: 8 },
-  screen: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  input: { color: themeColors.text, padding: 10, backgroundColor: themeColors.surface, marginBottom: 8 },
+  screen: { flex: 1, backgroundColor: themeColors.background },
   content: { paddingHorizontal: 16, paddingBottom: 24 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: Colors.background, padding: 24 },
-  error: { color: "#ff8f8f", textAlign: "center" },
-  retry: { color: Colors.primary, padding: 16, fontWeight: "700" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: themeColors.background, padding: 24 },
+  error: { color: themeColors.danger, textAlign: "center" },
+  retry: { color: themeColors.primary, padding: 16, fontWeight: "700" },
   delete: { alignSelf: "flex-end", padding: 10, marginBottom: 10 },
-  deleteText: { color: "#ff8f8f", fontWeight: "700" },
-  legacy: { color: Colors.textGray, marginBottom: 12 },
+  deleteText: { color: themeColors.danger, fontWeight: "700" },
+  legacy: { color: themeColors.muted, marginBottom: 12 },
 });

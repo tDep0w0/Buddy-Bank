@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
 import {
   View,
@@ -9,7 +11,6 @@ import {
   Image,
   Alert,
 } from "react-native";
-import { Colors } from "@/constants/colors";
 import SectionTitle from "@/components/appTab/reviewItems/SectionTitle";
 import { useLocalSearchParams, router } from "expo-router";
 import { useRouteReviewDraft, reviewStore } from "@/services/reviewStore";
@@ -36,6 +37,7 @@ const MODES: { mode: SplitMode; label: string }[] = [
 ];
 
 export default function EditItemScreen() {
+  const styles = useThemedStyles(createStyles);
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
   const { id, draft } = useRouteReviewDraft();
   const item = draft?.items.find((row) => row.id === itemId);
@@ -44,6 +46,8 @@ export default function EditItemScreen() {
 }
 
 function EditItemForm({ draftId, item, members }: { draftId: string; item: ReviewItem; members: ReviewMember[] }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [name, setName] = useState(item.name);
   const [lineTotal, setLineTotal] = useState(formatCents(item.lineTotalCents ?? item.priceCents));
   const [quantity, setQuantity] = useState(item.quantity === null || item.quantity === undefined ? "" : String(item.quantity));
@@ -111,7 +115,7 @@ function EditItemForm({ draftId, item, members }: { draftId: string; item: Revie
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.label}>Item Name</Text>
-        <TextInput value={name} onChangeText={setName} style={styles.input} placeholder="Item name" placeholderTextColor={Colors.textGray} />
+        <TextInput value={name} onChangeText={setName} style={styles.input} placeholder="Item name" placeholderTextColor={themeColors.placeholder} />
 
         <Text style={[styles.label, { marginTop: 14 }]}>Receipt line total</Text>
         <View style={styles.inputRow}>
@@ -124,9 +128,9 @@ function EditItemForm({ draftId, item, members }: { draftId: string; item: Revie
 
         <SectionTitle>RECEIPT LINE (OPTIONAL)</SectionTitle>
         <View style={styles.grid}>
-          <TextInput accessibilityLabel="Quantity" style={[styles.input, styles.gridItem]} keyboardType="number-pad" placeholder="Qty" placeholderTextColor={Colors.textGray} value={quantity} onChangeText={setQuantity} />
-          <TextInput accessibilityLabel="Unit price" style={[styles.input, styles.gridItem]} keyboardType="decimal-pad" placeholder="Unit price" placeholderTextColor={Colors.textGray} value={unitPrice} onChangeText={setUnitPrice} />
-          <TextInput accessibilityLabel="Item discount" style={[styles.input, styles.gridItem]} keyboardType="decimal-pad" placeholder="Discount" placeholderTextColor={Colors.textGray} value={discount} onChangeText={setDiscount} />
+          <TextInput accessibilityLabel="Quantity" style={[styles.input, styles.gridItem]} keyboardType="number-pad" placeholder="Qty" placeholderTextColor={themeColors.placeholder} value={quantity} onChangeText={setQuantity} />
+          <TextInput accessibilityLabel="Unit price" style={[styles.input, styles.gridItem]} keyboardType="decimal-pad" placeholder="Unit price" placeholderTextColor={themeColors.placeholder} value={unitPrice} onChangeText={setUnitPrice} />
+          <TextInput accessibilityLabel="Item discount" style={[styles.input, styles.gridItem]} keyboardType="decimal-pad" placeholder="Discount" placeholderTextColor={themeColors.placeholder} value={discount} onChangeText={setDiscount} />
         </View>
 
         <View style={{ height: 12 }} />
@@ -159,7 +163,7 @@ function EditItemForm({ draftId, item, members }: { draftId: string; item: Revie
                 keyboardType={mode === "exact" || mode === "percentage" ? "decimal-pad" : "number-pad"}
                 value={mode === "exact" ? row.amount : row.weight}
                 placeholder={mode === "exact" ? "0.00" : "1"}
-                placeholderTextColor={Colors.textGray}
+                placeholderTextColor={themeColors.placeholder}
                 style={styles.amountInput}
                 onChangeText={(value) => updateRow(row.id, mode === "exact" ? { amount: value } : { weight: value })}
               /> : null}
@@ -180,61 +184,61 @@ function EditItemForm({ draftId, item, members }: { draftId: string; item: Revie
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   content: { paddingHorizontal: 16, paddingBottom: 24 },
-  label: { color: Colors.textGray, marginTop: 8, marginBottom: 6 },
-  helper: { color: Colors.textGray, marginTop: 8 },
-  action: { color: Colors.primary, fontWeight: "700", marginVertical: 8 },
+  label: { color: themeColors.muted, marginTop: 8, marginBottom: 6 },
+  helper: { color: themeColors.muted, marginTop: 8 },
+  action: { color: themeColors.primary, fontWeight: "700", marginVertical: 8 },
   input: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 12,
     padding: 12,
-    color: "#fff",
+    color: themeColors.text,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: themeColors.border,
   },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 12,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: themeColors.border,
   },
   inlineInput: { flex: 1, marginTop: 0, backgroundColor: "transparent", borderWidth: 0 },
-  prefix: { color: Colors.textGray, fontSize: 16, marginRight: 6 },
+  prefix: { color: themeColors.muted, fontSize: 16, marginRight: 6 },
   grid: { flexDirection: "row", gap: 8 },
   gridItem: { flex: 1 },
   modeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 10 },
-  modeButton: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: Colors.border },
-  modeActive: { borderColor: Colors.primary, backgroundColor: "rgba(16,185,129,0.12)" },
-  modeText: { color: "#fff", fontWeight: "600" },
+  modeButton: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: themeColors.border },
+  modeActive: { borderColor: themeColors.primary, backgroundColor: themeColors.selected },
+  modeText: { color: themeColors.text, fontWeight: "600" },
   row: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 12,
     padding: 12,
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: themeColors.border,
     marginBottom: 10,
   },
-  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: "#82e1ae", marginRight: 10 },
-  radioOn: { backgroundColor: "#11c26a" },
+  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: themeColors.primary, marginRight: 10 },
+  radioOn: { backgroundColor: themeColors.primary },
   avatarSmall: { width: 24, height: 24, borderRadius: 12, marginRight: 10 },
-  rowName: { color: "#fff", fontWeight: "600", flex: 1 },
-  amountInput: { color: "#fff", minWidth: 60, textAlign: "right" },
-  footer: { padding: 12, backgroundColor: Colors.background },
+  rowName: { color: themeColors.text, fontWeight: "600", flex: 1 },
+  amountInput: { color: themeColors.text, minWidth: 60, textAlign: "right" },
+  footer: { padding: 12, backgroundColor: themeColors.background },
   primaryBtn: {
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     height: 52,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
   },
-  check: { color: "#083b1f", fontWeight: "900", marginRight: 8, fontSize: 18 },
-  primaryText: { color: "#083b1f", fontWeight: "800", fontSize: 16 },
+  check: { color: themeColors.onPrimary, fontWeight: "900", marginRight: 8, fontSize: 18 },
+  primaryText: { color: themeColors.onPrimary, fontWeight: "800", fontSize: 16 },
 });

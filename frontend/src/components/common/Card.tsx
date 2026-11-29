@@ -24,5 +24,5 @@ export default function Card({
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 12, marginBottom: 8 },
+  card: { padding: 16, gap: 8, marginBottom: 8 },
 });

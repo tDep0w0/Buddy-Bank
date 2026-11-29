@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
 import {
   View,
@@ -9,7 +11,6 @@ import {
   Image,
   Alert,
 } from "react-native";
-import { Colors } from "@/constants/colors";
 import SectionTitle from "@/components/appTab/reviewItems/SectionTitle";
 import { router } from "expo-router";
 import { useRouteReviewDraft, reviewStore } from "@/services/reviewStore";
@@ -20,12 +21,15 @@ import { parseMoneyToCents } from "@/services/money";
 type Row = { id: string; name: string; included: boolean };
 
 export default function AddMissingItemScreen() {
+  const styles = useThemedStyles(createStyles);
   const { id, draft } = useRouteReviewDraft();
   if (!draft || draft.confirmed) return <View style={styles.screen}><Text style={styles.label}>This receipt draft is no longer available.</Text></View>;
   return <AddMissingItemForm key={id} draftId={id} members={draft.members} />;
 }
 
 function AddMissingItemForm({ draftId, members }: { draftId: string; members: ReviewMember[] }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [name, setName] = useState("");
   const [price, setPrice] = useState<string>("0");
   const [rows, setRows] = useState<Row[]>(
@@ -51,7 +55,7 @@ function AddMissingItemForm({ draftId, members }: { draftId: string; members: Re
         <Text style={styles.label}>Item Name</Text>
         <TextInput
           placeholder="e.g. Extra Chips"
-          placeholderTextColor={Colors.textGray}
+          placeholderTextColor={themeColors.placeholder}
           value={name}
           onChangeText={setName}
           style={styles.input}
@@ -121,36 +125,36 @@ function AddMissingItemForm({ draftId, members }: { draftId: string; members: Re
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   content: { paddingHorizontal: 16, paddingBottom: 24 },
-  label: { color: Colors.textGray, marginTop: 8, marginBottom: 6 },
+  label: { color: themeColors.muted, marginTop: 8, marginBottom: 6 },
   input: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 12,
     padding: 12,
-    color: "#fff",
+    color: themeColors.text,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: themeColors.border,
   },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 12,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: themeColors.border,
   },
-  prefix: { color: Colors.textGray, fontSize: 16, marginRight: 6 },
+  prefix: { color: themeColors.muted, fontSize: 16, marginRight: 6 },
   row: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 12,
     padding: 12,
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: themeColors.border,
     marginBottom: 10,
   },
   radio: {
@@ -158,33 +162,33 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: "#82e1ae",
+    borderColor: themeColors.primary,
     marginRight: 10,
   },
-  radioOn: { backgroundColor: "#11c26a" },
+  radioOn: { backgroundColor: themeColors.primary },
   avatarSmall: { width: 24, height: 24, borderRadius: 12, marginRight: 10 },
-  rowName: { color: "#fff", fontWeight: "600", flex: 1 },
+  rowName: { color: themeColors.text, fontWeight: "600", flex: 1 },
   amountField: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#0d1a14",
+    backgroundColor: themeColors.background,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: themeColors.border,
     paddingHorizontal: 10,
     height: 36,
   },
-  currency: { color: Colors.textGray, marginRight: 4 },
-  amountInput: { color: "#fff", minWidth: 60, textAlign: "right" },
-  footer: { padding: 12, backgroundColor: Colors.background },
+  currency: { color: themeColors.muted, marginRight: 4 },
+  amountInput: { color: themeColors.text, minWidth: 60, textAlign: "right" },
+  footer: { padding: 12, backgroundColor: themeColors.background },
   primaryBtn: {
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     height: 52,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
   },
-  plus: { color: "#083b1f", fontWeight: "900", marginRight: 8, fontSize: 18 },
-  primaryText: { color: "#083b1f", fontWeight: "800", fontSize: 16 },
+  plus: { color: themeColors.onPrimary, fontWeight: "900", marginRight: 8, fontSize: 18 },
+  primaryText: { color: themeColors.onPrimary, fontWeight: "800", fontSize: 16 },
 });

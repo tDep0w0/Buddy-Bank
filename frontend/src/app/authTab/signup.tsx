@@ -1,10 +1,12 @@
+import AuthScreen from "@/components/authTab/AuthScreen";
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
-import { Alert, ScrollView, StyleSheet, Image, View } from "react-native";
+import { Alert, StyleSheet, Image, View } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../../services/supabase";
 import { getAuthRedirectUrl, signInWithGoogle } from "../../services/auth";
 import { ensureUserProfile } from "../../services/user";
-import { Colors } from "../../constants/colors";
 
 import AuthHeader from "../../components/authTab/AuthHeader";
 import AuthInput from "../../components/authTab/AuthInput";
@@ -13,6 +15,7 @@ import GoogleAuthButton from "../../components/authTab/GoogleAuthButton";
 import AuthFooter from "../../components/authTab/AuthFooter";
 
 export default function SignupScreen() {
+  const styles = useThemedStyles(createStyles);
   const [name, setName] = useState("");
   const [userName, setUserName] = useState("");
   const [email, setEmail] = useState("");
@@ -101,7 +104,7 @@ export default function SignupScreen() {
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: Colors.background }}>
+    <AuthScreen>
       <View style={styles.container}>
         <Image
           source={require("../../../assets/images/icon.jpg")}
@@ -165,14 +168,14 @@ export default function SignupScreen() {
           onActionPress={handleLogIn}
         />
       </View>
-    </ScrollView>
+    </AuthScreen>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flexGrow: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
     paddingTop: 80,
     paddingBottom: 80,
     paddingHorizontal: 24,

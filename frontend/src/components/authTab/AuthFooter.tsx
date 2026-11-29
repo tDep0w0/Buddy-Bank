@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Colors } from '../../constants/colors';
 
 interface AuthFooterProps {
   question: string;
@@ -9,6 +10,7 @@ interface AuthFooterProps {
 }
 
 const AuthFooter: React.FC<AuthFooterProps> = ({ question, actionText, onActionPress }) => {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <Text style={styles.text}>{question}</Text>
@@ -19,18 +21,18 @@ const AuthFooter: React.FC<AuthFooterProps> = ({ question, actionText, onActionP
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flexDirection: 'row',
     justifyContent: 'center',
     marginTop: 28,
   },
   text: {
-    color: '#ccc',
+    color: themeColors.muted,
     fontSize: 15,
   },
   link: {
-    color: Colors.primary,
+    color: themeColors.primary,
     fontWeight: 'bold',
     fontSize: 15,
   },

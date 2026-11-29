@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { randomUUID } from "expo-crypto";
-import { Colors } from "@/constants/colors";
 import OccurrenceDatePicker from "@/components/appTab/addExpense/OccurrenceDatePicker";
 import type { DebtEdge } from "@/services/finance";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
@@ -24,6 +25,8 @@ type Props = {
 };
 
 export default function PaymentReportForm({ debt, pendingCents, submitting, onClose, onSubmit }: Props) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const outstandingCents = parseStoredMoneyToCents(debt.amount);
   const availableCents = Math.max(0, outstandingCents - pendingCents);
   const [amountText, setAmountText] = useState(formatCents(availableCents));
@@ -101,7 +104,7 @@ export default function PaymentReportForm({ debt, pendingCents, submitting, onCl
       <TextInput
         accessibilityLabel="Payment note"
         placeholder="Optional note (up to 500 characters)"
-        placeholderTextColor={Colors.textGray}
+        placeholderTextColor={themeColors.placeholder}
         maxLength={500}
         multiline
         value={note}
@@ -117,25 +120,25 @@ export default function PaymentReportForm({ debt, pendingCents, submitting, onCl
           <Text style={styles.action}>Cancel</Text>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" disabled={submitting} onPress={submit}>
-          {submitting ? <ActivityIndicator color={Colors.primary} /> : <Text style={styles.action}>Report payment</Text>}
+          {submitting ? <ActivityIndicator color={themeColors.primary} /> : <Text style={styles.action}>Report payment</Text>}
         </TouchableOpacity>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: Colors.surface, borderRadius: 14, padding: 14, marginVertical: 8 },
-  title: { color: "white", fontWeight: "700", fontSize: 17 },
-  section: { color: "white", fontWeight: "600", marginTop: 12 },
-  note: { color: Colors.textGray, fontSize: 13, lineHeight: 18 },
-  disclaimer: { color: Colors.textGray, fontSize: 12, marginVertical: 10 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  card: { backgroundColor: themeColors.surface, borderRadius: 14, padding: 14, marginVertical: 8 },
+  title: { color: themeColors.text, fontWeight: "700", fontSize: 17 },
+  section: { color: themeColors.text, fontWeight: "600", marginTop: 12 },
+  note: { color: themeColors.muted, fontSize: 13, lineHeight: 18 },
+  disclaimer: { color: themeColors.muted, fontSize: 12, marginVertical: 10 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 },
-  input: { color: "white", backgroundColor: Colors.background, borderRadius: 8, padding: 10, minWidth: 110 },
+  input: { color: themeColors.text, backgroundColor: themeColors.background, borderRadius: 8, padding: 10, minWidth: 110 },
   noteInput: { marginTop: 10, minHeight: 60, textAlignVertical: "top" },
-  action: { color: Colors.primary, fontWeight: "700", paddingVertical: 8 },
+  action: { color: themeColors.primary, fontWeight: "700", paddingVertical: 8 },
   methods: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
-  method: { borderWidth: 1, borderColor: Colors.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
-  methodSelected: { borderColor: Colors.primary },
-  error: { color: Colors.red, marginTop: 8 },
+  method: { borderWidth: 1, borderColor: themeColors.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
+  methodSelected: { borderColor: themeColors.primary },
+  error: { color: themeColors.danger, marginTop: 8 },
 });

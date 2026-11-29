@@ -1,12 +1,14 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 // app/appTab/groupTab/index.tsx
 import React, { useCallback, useRef, useState } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator, Pressable } from "react-native";
-import { Colors } from "../../../constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
 
 import AddGroupsButton from "@/components/appTab/AddGroupsButton";
+import AccessiblePressable from "@/components/common/AccessiblePressable";
 import GroupScreenExpanButton from "@/components/appTab/GroupScreenExpandButton";
 
 import { getGroups } from "@/services/group";
@@ -25,12 +27,15 @@ type GroupListItem = {
 };
 
 export default function GroupTab() {
+  const styles = useThemedStyles(createStyles);
   const actor = useReviewActor();
   if (!actor) return <View style={styles.container}><Pressable onPress={() => router.replace("/authTab/login")}><Text style={styles.retry}>Sign in to view groups</Text></Pressable></View>;
   return <GroupList key={actor} userId={actor} />;
 }
 
 function GroupList({ userId }: { userId: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
@@ -84,16 +89,16 @@ function GroupList({ userId }: { userId: string }) {
 
   return (
     <View style={styles.container}>
-      <View style={{ position: "relative", width: "100%", height: 75 }}>
+      <View style={styles.searchField}>
         <Ionicons
           name="search"
-          size={24}
-          color={Colors.textGray}
-          style={{ position: "absolute", top: "22%", left: 16, zIndex: 1 }}
+          size={20}
+          color={themeColors.muted}
         />
         <TextInput
-          placeholder="Search your group..."
-          placeholderTextColor={Colors.textGray}
+          accessibilityLabel="Search groups"
+          placeholder="Search groups"
+          placeholderTextColor={themeColors.placeholder}
           style={styles.search}
           value={search}
           onChangeText={(text) => {
@@ -106,17 +111,14 @@ function GroupList({ userId }: { userId: string }) {
           returnKeyType="search"
         />
       </View>
-      <View style={styles.separatorLine} />
       <View style={styles.actions}>
-        {[false, true].map((value) => <Pressable key={String(value)} accessibilityRole="button"
-          accessibilityState={{ selected: archived === value }} onPress={() => setArchived(value)}>
-          <Text style={archived === value ? styles.retry : styles.updating}>{value ? "Archived" : "Active"}</Text>
-        </Pressable>)}
-        <Pressable onPress={() => router.push("/otherTab/groupInvitations")}><Text style={styles.retry}>Invitations</Text></Pressable>
+        {[false, true].map((value) => <AccessiblePressable key={String(value)} label={value ? "Archived" : "Active"}
+          variant="secondary" selected={archived === value} onPress={() => setArchived(value)} />)}
+        <AccessiblePressable label="Invitations" variant="secondary" onPress={() => router.push("/otherTab/groupInvitations")} />
       </View>
 
       {loading ? (
-        <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 16 }} />
+        <ActivityIndicator size="small" color={themeColors.primary} style={{ marginTop: 16 }} />
       ) : (
         <>
           {updating ? <Text style={styles.updating}>Updating…</Text> : null}
@@ -136,35 +138,22 @@ function GroupList({ userId }: { userId: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
     padding: 16,
   },
   search: {
-    backgroundColor: Colors.surface,
-    borderRadius: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    fontSize: 16,
-    fontWeight: "500",
-    color: "white",
-    marginBottom: 18,
-    marginTop: 2,
-    paddingLeft: "12%",
+    flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8, fontSize: 15,
+    color: themeColors.text,
   },
-  separatorLine: {
-    width: "100%",
-    height: 1,
-    backgroundColor: Colors.textGray,
-    marginBottom: 18,
-  },
+  searchField: { backgroundColor: themeColors.input, borderRadius: 12, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
   updating: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 12,
     marginBottom: 6,
   },
-  retry: { color: Colors.primary, paddingVertical: 8 },
-  actions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
+  retry: { color: themeColors.primary, paddingVertical: 8 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
 });

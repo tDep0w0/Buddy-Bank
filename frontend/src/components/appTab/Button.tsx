@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from "react";
 import {TouchableOpacity, Text, StyleSheet} from "react-native";
-import { Colors } from "../../constants/colors";
 
 type ButtonType = "logout" | "change";
 
@@ -11,16 +12,17 @@ interface Props {
 }
 
 const ActionButton: React.FC<Props> = ({type, onPress, symbol}) => {
+  const styles = useThemedStyles(createStyles);
     const isLogout = type === "logout";
     const label = isLogout ? "Log Out" : "Change Password";
 
     return (
-        <TouchableOpacity 
+        <TouchableOpacity
             style={[
                 styles.button,
                 isLogout ? styles.logoutButton : styles.changeButton,
                 { flexDirection: 'row' }, {justifyContent: 'center'}, {gap: 6}
-            ]} 
+            ]}
             onPress={onPress}
         >
             {symbol}
@@ -31,9 +33,9 @@ const ActionButton: React.FC<Props> = ({type, onPress, symbol}) => {
     );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
     button: {
-        backgroundColor: Colors.primary,
+        backgroundColor: themeColors.primary,
         paddingHorizontal: 16,
         paddingVertical: 16,
         borderRadius: 12,
@@ -42,23 +44,23 @@ const styles = StyleSheet.create({
         width: '90%'
     },
     text: {
-        color: Colors.background,
+        color: themeColors.onPrimary,
         fontSize: 16,
         fontWeight: "600",
     },
-    logoutButton: { 
-        backgroundColor: Colors.background,
+    logoutButton: {
+        backgroundColor: themeColors.background,
         borderWidth: 1,
-        borderColor: Colors.red, 
+        borderColor: themeColors.danger,
     },
-    logoutText: { 
-        color: Colors.red, 
+    logoutText: {
+        color: themeColors.danger,
     },
-    changeButton: { 
-        backgroundColor: Colors.primary, 
-    }, 
-    changeText: { 
-        color: Colors.background, 
+    changeButton: {
+        backgroundColor: themeColors.primary,
+    },
+    changeText: {
+        color: themeColors.onPrimary,
     },
 });
 

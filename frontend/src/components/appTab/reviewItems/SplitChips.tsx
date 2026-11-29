@@ -1,11 +1,13 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, StyleSheet, Image, ScrollView } from 'react-native';
-import { Colors } from '@/constants/colors';
 import { formatCents } from '@/services/money';
 
 export type SplitChip = { id: string; name: string; amountCents: number; isMe?: boolean };
 
 export default function SplitChips({ chips }: { chips: SplitChip[] }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 8 }}>
@@ -26,18 +28,18 @@ export default function SplitChips({ chips }: { chips: SplitChip[] }) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   chip: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 14,
     marginRight: 10,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderWidth: 1, borderColor: Colors.border,
+    borderWidth: 1, borderColor: themeColors.border,
     flexDirection: 'row', alignItems: 'center',
   },
   meChip: {
-    backgroundColor: '#143b2b'
+    backgroundColor: themeColors.selected
   },
   left: {
     flexDirection: 'row',
@@ -51,14 +53,14 @@ const styles = StyleSheet.create({
     marginRight: 8
   },
   name: {
-    color: '#fff',
+    color: themeColors.text,
     fontWeight: '600'
   },
   meName: {
-    color: '#b5ffd2'
+    color: themeColors.positive
   },
   amount: {
-    color: '#fff',
+    color: themeColors.text,
     fontWeight: '700',
     marginLeft: 12
   },

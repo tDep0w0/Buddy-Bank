@@ -1,9 +1,11 @@
+import { SafeAreaView } from "react-native-safe-area-context";
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useIsFocused, useNavigation, usePreventRemove } from "@react-navigation/native";
 import { randomUUID } from "expo-crypto";
-import { Colors } from "@/constants/colors";
 import { AmountHeader } from "@/components/appTab/addExpense/AmountHeader";
 import ScanReceiptButton from "@/components/appTab/addExpense/ScanReceiptButton";
 import OccurrenceDatePicker from "@/components/appTab/addExpense/OccurrenceDatePicker";
@@ -42,6 +44,7 @@ type DraftData = {
 type GroupMember = { id: string; name: string; avatar?: string };
 
 export default function AddExpensesScreen() {
+  const styles = useThemedStyles(createStyles);
   const { groupId: rawGroupId, expenseId } = useLocalSearchParams<{ groupId?: string; expenseId?: string }>();
   const groupId = typeof rawGroupId === "string" ? rawGroupId : "";
   const actorId = useReviewActor();
@@ -51,6 +54,8 @@ export default function AddExpensesScreen() {
 }
 
 function EditExpenseLoader({ expenseId, actorId }: { expenseId: string; actorId: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [expense, setExpense] = useState<ExpenseReadDto>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -68,12 +73,14 @@ function EditExpenseLoader({ expenseId, actorId }: { expenseId: string; actorId:
   return <>
     <Stack.Screen options={{ title: "Edit Expense" }} />
     {expense ? <ExpenseForm initial={expense} groupId={expense.group_id} userId={actorId} /> : <View style={styles.screen}>
-      {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><TouchableOpacity onPress={() => setAttempt((n) => n + 1)}><Text style={styles.action}>Retry</Text></TouchableOpacity></> : <ActivityIndicator color={Colors.primary} />}
+      {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><TouchableOpacity onPress={() => setAttempt((n) => n + 1)}><Text style={styles.action}>Retry</Text></TouchableOpacity></> : <ActivityIndicator color={themeColors.primary} />}
     </View>}
   </>;
 }
 
 function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: string; initial?: ExpenseReadDto }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation();
   const isFocused = useIsFocused();
   const [formId] = useState(randomUUID);
@@ -493,8 +500,8 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
   const invalidSplit = !itemized && splitMode !== "custom" && !preview.rows;
   const editLocked = disabled || uncertain;
   return (
-    <View style={styles.screen}>
-      {loadingMembers ? <ActivityIndicator color={Colors.primary} style={{ marginTop: 20 }} /> : null}
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.screen}>
+      {loadingMembers ? <ActivityIndicator color={themeColors.primary} style={{ marginTop: 20 }} /> : null}
       {loadError ? <Text style={styles.error}>{loadError}</Text> : null}
       {loadError ? <TouchableOpacity onPress={() => setLoadAttempt((attempt) => attempt + 1)}><Text style={styles.action}>Retry group members</Text></TouchableOpacity> : null}
       {membershipNotice ? <Text accessibilityRole="alert" style={styles.error}>{membershipNotice}</Text> : null}
@@ -542,7 +549,7 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
         <TouchableOpacity disabled={editLocked} onPress={() => { setMultiplePayers((value) => !value); setDirty(true); }}><Text style={styles.action}>{multiplePayers ? "Use one payer" : "Multiple payers"}</Text></TouchableOpacity>
         <View style={styles.modeRow}>
           {(itemized ? ["custom"] as const : ["equal", "custom", "percentage", "shares"] as const).map((mode) => (
-            <TouchableOpacity key={mode} disabled={itemized || editLocked} onPress={() => { setDirty(true); setSplitMode(mode); }} style={[styles.modeButton, (itemized ? mode === "custom" : splitMode === mode) && styles.modeActive, itemized && styles.modeLocked]}>
+            <TouchableOpacity key={mode} accessibilityRole="button" accessibilityState={{ selected: splitMode === mode, disabled: itemized || editLocked }} disabled={itemized || editLocked} onPress={() => { setDirty(true); setSplitMode(mode); }} style={[styles.modeButton, (itemized ? mode === "custom" : splitMode === mode) && styles.modeActive, itemized && styles.modeLocked]}>
               <Text style={styles.modeText}>{itemized ? "Receipt allocation" : { equal: "Equal", custom: "Exact", percentage: "Percent", shares: "Shares" }[mode]}</Text>
             </TouchableOpacity>
           ))}
@@ -564,21 +571,22 @@ function ExpenseForm({ groupId, userId, initial }: { groupId: string; userId: st
         <View style={{ height: 32 }} />
         {dirty && !uncertain ? <TouchableOpacity disabled={submitting} onPress={() => Alert.alert("Discard local draft?", "This does not change any saved expense.", [{ text: "Cancel" }, { text: "Discard", style: "destructive", onPress: discardDraft }])}><Text style={styles.action}>Discard local draft</Text></TouchableOpacity> : null}
       </ScrollView> : null}
-      <AddExpensesButton onPress={() => void submit()} disabled={disabled || (!uncertain && (invalidSplit || (multiplePayers && !payerPreview.valid)))} label={submitting ? "Saving..." : uncertain ? "Retry Same Submission" : initial ? "Save Changes" : "Add Expense"} />
-    </View>
+      <View style={styles.footer}><AddExpensesButton onPress={() => void submit()} disabled={disabled || (!uncertain && (invalidSplit || (multiplePayers && !payerPreview.valid)))} label={submitting ? "Saving..." : uncertain ? "Retry Same Submission" : initial ? "Save Changes" : "Add Expense"} /></View>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   content: { paddingHorizontal: 16, paddingBottom: 36 },
-  modeRow: { flexDirection: "row", gap: 10, marginVertical: 18 },
-  weightInput: { color: "white", backgroundColor: Colors.surface, minWidth: 78, padding: 8 },
-  modeButton: { flex: 1, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, alignItems: "center" },
-  modeActive: { borderColor: Colors.primary, backgroundColor: "rgba(16,185,129,0.12)" },
+  footer: { paddingHorizontal: 16, paddingVertical: 8 },
+  modeRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 12 },
+  weightInput: { color: themeColors.text, backgroundColor: themeColors.surface, minWidth: 78, padding: 8 },
+  modeButton: { flexGrow: 1, minHeight: 44, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: themeColors.border, alignItems: "center" },
+  modeActive: { borderColor: themeColors.primary, backgroundColor: themeColors.selected },
   modeLocked: { opacity: 0.75 },
-  modeText: { color: "white", fontWeight: "600" },
-  hint: { color: Colors.textGray, marginTop: 10 },
-  error: { color: "#ff8f8f", paddingHorizontal: 16, paddingTop: 10 },
-  action: { color: Colors.primary, paddingVertical: 12, fontWeight: "700" },
+  modeText: { color: themeColors.text, fontWeight: "600" },
+  hint: { color: themeColors.muted, marginTop: 10 },
+  error: { color: themeColors.danger, paddingHorizontal: 16, paddingTop: 10 },
+  action: { color: themeColors.primary, paddingVertical: 12, fontWeight: "700" },
 });

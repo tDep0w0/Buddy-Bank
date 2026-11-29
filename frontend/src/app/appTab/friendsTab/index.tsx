@@ -1,20 +1,24 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { router } from "expo-router";
-import { Colors } from "@/constants/colors";
 import FriendRow from "@/components/appTab/FriendRow";
 import { getFriendFinancialSummary, type FriendFinancialSummary } from "@/services/friend";
 import { createLatestRequest } from "@/services/latestRequest";
 import { useReviewActor } from "@/services/reviewStore";
 
 export default function FriendsScreen() {
+  const styles = useThemedStyles(createStyles);
   const actor = useReviewActor();
   if (!actor) return <View style={styles.container}><Text style={styles.message}>Sign in to view your friends.</Text></View>;
   return <FriendsList key={actor} actor={actor} />;
 }
 
 function FriendsList({ actor }: { actor: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [search, setSearch] = useState("");
   const [friends, setFriends] = useState<FriendFinancialSummary[]>();
   const [refreshing, setRefreshing] = useState(false);
@@ -44,7 +48,7 @@ function FriendsList({ actor }: { actor: string }) {
 
   return <View style={styles.container}>
     <TextInput value={search} onChangeText={setSearch} accessibilityLabel="Search friends"
-      placeholder="Search by name or username" placeholderTextColor={Colors.textGray} style={styles.search} returnKeyType="search" />
+      placeholder="Search by name or username" placeholderTextColor={themeColors.placeholder} style={styles.search} returnKeyType="search" />
     {error ? <View><Text accessibilityRole="alert" style={styles.message}>{error}</Text>
       <Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.retry}>Retry</Text></Pressable></View> : null}
     {friends ? <FlatList
@@ -53,15 +57,15 @@ function FriendsList({ actor }: { actor: string }) {
         friend={item}
         onPress={() => router.push({ pathname: "/otherTab/friendDetail", params: { id: item.id } })}
       />}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={themeColors.primary} />}
       ListEmptyComponent={<Text style={styles.message}>{query ? "No matching friends." : "No friends yet. Add a friend to see balances from shared groups."}</Text>}
-    /> : !error ? <ActivityIndicator color={Colors.primary} /> : null}
+    /> : !error ? <ActivityIndicator color={themeColors.primary} /> : null}
   </View>;
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background, padding: 16 },
-  search: { backgroundColor: Colors.surface, padding: 16, borderRadius: 12, color: "white", marginBottom: 16, fontSize: 16 },
-  message: { color: Colors.textGray, textAlign: "center", padding: 12 },
-  retry: { color: Colors.primary, fontWeight: "700", textAlign: "center", padding: 12 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: themeColors.background, padding: 16 },
+  search: { backgroundColor: themeColors.surface, padding: 16, borderRadius: 12, color: themeColors.text, marginBottom: 16, fontSize: 16 },
+  message: { color: themeColors.muted, textAlign: "center", padding: 12 },
+  retry: { color: themeColors.primary, fontWeight: "700", textAlign: "center", padding: 12 },
 });

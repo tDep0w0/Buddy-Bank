@@ -4,7 +4,7 @@ import { useTheme } from "@/theme/themeContext";
 
 export default function Skeleton({ rows = 3, dashboard = false }: { rows?: number; dashboard?: boolean }) {
   const { tokens } = useTheme();
-  const shimmer = { backgroundColor: tokens.colors.surface, borderRadius: tokens.radius.md };
+  const shimmer = { backgroundColor: tokens.colors.skeleton, borderRadius: tokens.radius.md };
   return (
     <View accessibilityRole="text" accessibilityLabel="Loading" style={styles.wrap}>
       {Array.from({ length: rows }).map((_, index) => (

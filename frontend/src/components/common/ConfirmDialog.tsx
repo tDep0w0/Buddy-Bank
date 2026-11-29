@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
 import React from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
-import { useTheme } from "@/theme/themeContext";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import AccessiblePressable from "./AccessiblePressable";
 
 export default function ConfirmDialog({
@@ -20,6 +21,7 @@ export default function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const { tokens } = useTheme();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
@@ -41,8 +43,8 @@ export default function ConfirmDialog({
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "rgba(0,0,0,0.6)" },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  overlay: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: themeColors.overlay },
   dialog: { width: "100%", borderRadius: 14, padding: 18, gap: 10 },
   title: { fontSize: 16, fontWeight: "700" },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 8 },

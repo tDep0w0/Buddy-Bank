@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { randomUUID } from "expo-crypto";
-import { Colors } from "@/constants/colors";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 import {
   canRequestCorrection,
@@ -26,6 +27,8 @@ type Props = {
 export default function CorrectionSection({
   settlements, corrections, actor, readOnly, busy, onRequest, onApprove, onReject,
 }: Props) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const history = settlements.filter((record) => !["reported", "cancelled"].includes(record.status));
 
@@ -76,7 +79,7 @@ export default function CorrectionSection({
                 <TextInput
                   accessibilityLabel={`Reason for correcting ${record.id}`}
                   placeholder="Explain what needs correcting"
-                  placeholderTextColor={Colors.textGray}
+                  placeholderTextColor={themeColors.placeholder}
                   maxLength={500}
                   multiline
                   value={reason}
@@ -92,7 +95,7 @@ export default function CorrectionSection({
                     setReasons((current) => ({ ...current, [record.id]: "" }));
                   }}
                 >
-                  {busy ? <ActivityIndicator color={Colors.primary} /> : <Text style={styles.action}>Request correction</Text>}
+                  {busy ? <ActivityIndicator color={themeColors.primary} /> : <Text style={styles.action}>Request correction</Text>}
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -103,19 +106,19 @@ export default function CorrectionSection({
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: Colors.surface, borderRadius: 12, padding: 14, marginBottom: 10 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  card: { backgroundColor: themeColors.surface, borderRadius: 12, padding: 14, marginBottom: 10 },
   top: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
-  title: { color: "white", fontWeight: "700", fontSize: 16 },
-  amount: { color: Colors.primary, fontWeight: "700" },
-  meta: { color: Colors.textGray, fontSize: 12, marginTop: 4 },
-  note: { color: Colors.textGray, fontStyle: "italic", marginTop: 6 },
-  detail: { color: "white", marginTop: 4 },
-  correction: { borderTopWidth: 1, borderTopColor: Colors.border, marginTop: 10, paddingTop: 8 },
-  request: { borderTopWidth: 1, borderTopColor: Colors.border, marginTop: 10, paddingTop: 8 },
-  input: { color: "white", backgroundColor: Colors.background, borderRadius: 8, padding: 10, minHeight: 52, textAlignVertical: "top" },
+  title: { color: themeColors.text, fontWeight: "700", fontSize: 16 },
+  amount: { color: themeColors.primary, fontWeight: "700" },
+  meta: { color: themeColors.muted, fontSize: 12, marginTop: 4 },
+  note: { color: themeColors.muted, fontStyle: "italic", marginTop: 6 },
+  detail: { color: themeColors.text, marginTop: 4 },
+  correction: { borderTopWidth: 1, borderTopColor: themeColors.border, marginTop: 10, paddingTop: 8 },
+  request: { borderTopWidth: 1, borderTopColor: themeColors.border, marginTop: 10, paddingTop: 8 },
+  input: { color: themeColors.text, backgroundColor: themeColors.background, borderRadius: 8, padding: 10, minHeight: 52, textAlignVertical: "top" },
   actions: { flexDirection: "row", gap: 16, marginTop: 8 },
-  action: { color: Colors.primary, fontWeight: "700", paddingVertical: 8 },
-  danger: { color: Colors.red, fontWeight: "700", paddingVertical: 8 },
-  empty: { color: Colors.textGray, paddingVertical: 12 },
+  action: { color: themeColors.primary, fontWeight: "700", paddingVertical: 8 },
+  danger: { color: themeColors.danger, fontWeight: "700", paddingVertical: 8 },
+  empty: { color: themeColors.muted, paddingVertical: 12 },
 });

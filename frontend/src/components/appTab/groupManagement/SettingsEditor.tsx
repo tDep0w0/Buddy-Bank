@@ -1,3 +1,4 @@
+import { useThemedStyles } from "@/theme/themeContext";
 import { useState } from "react";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { Image, Text, View } from "react-native";
@@ -6,11 +7,12 @@ import GroupNameInput from "@/components/appTab/GroupNameInput";
 import { saveGroupSettings, type GroupManagement } from "@/services/groupManagement";
 import { uploadAvatar } from "@/services/user";
 import { reviewStore } from "@/services/reviewStore";
-import { Action, confirmAction, groupStyles as styles } from "./Controls";
+import { Action, confirmAction, createGroupStyles } from "./Controls";
 
 export default function SettingsEditor({ group, actor, onClose, onSaved }: {
   group: GroupManagement; actor: string; onClose: () => void; onSaved: () => void;
 }) {
+  const styles = useThemedStyles(createGroupStyles);
   const [initial] = useState(() => ({ name: group.name, image: group.image_url }));
   const [name, setName] = useState(initial.name);
   const [image, setImage] = useState(initial.image);

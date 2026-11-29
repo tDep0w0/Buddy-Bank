@@ -1,5 +1,6 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import { View, StyleSheet, Text } from 'react-native';
-import { Colors } from '@/constants/colors'
 import { formatCents } from '@/services/money';
 
 type Expense = {
@@ -8,6 +9,7 @@ type Expense = {
 };
 
 export default function HeaderExpenses({expense} : {expense: Expense}){
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <View style={styles.ele}>
@@ -22,15 +24,15 @@ export default function HeaderExpenses({expense} : {expense: Expense}){
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flexDirection: 'row',
     marginTop: 12,
   },
   ele: {
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
+    borderColor: themeColors.border,
+    backgroundColor: themeColors.surface,
     marginHorizontal: 4,
     paddingVertical: 18,
     flex: 1,
@@ -39,20 +41,20 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 14,
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontWeight: '600',
     marginLeft: 16,
     marginBottom: 4,
   },
   my: {
     fontSize: 28,
-    color: Colors.primary,
+    color: themeColors.primary,
     fontWeight: '800',
     marginLeft: 16,
   },
   total: {
     fontSize: 28,
-    color: 'white',
+    color: themeColors.text,
     fontWeight: '800',
     marginLeft: 16,
   },

@@ -1,5 +1,6 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Colors } from "@/constants/colors";
 import type { PaymentReportItem } from "@/services/finance";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 import { canCancelReport, canConfirmReport } from "@/services/settlement";
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export default function PaymentReportRow({ report, actor, busy, onConfirm, onDispute, onCancel }: Props) {
+  const styles = useThemedStyles(createStyles);
   let amount = "—";
   try { amount = `$${formatCents(parseStoredMoneyToCents(report.amount))}`; }
   catch { /* Keep the unavailable marker. */ }
@@ -50,15 +52,15 @@ export default function PaymentReportRow({ report, actor, busy, onConfirm, onDis
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: Colors.surface, borderRadius: 12, padding: 14, marginBottom: 10 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  card: { backgroundColor: themeColors.surface, borderRadius: 12, padding: 14, marginBottom: 10 },
   top: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
-  title: { color: "white", fontWeight: "700", fontSize: 16, flexShrink: 1 },
-  amount: { color: Colors.primary, fontWeight: "700" },
-  detail: { color: "white", marginTop: 6 },
-  meta: { color: Colors.textGray, fontSize: 12, marginTop: 4 },
-  note: { color: Colors.textGray, marginTop: 6, fontStyle: "italic" },
+  title: { color: themeColors.text, fontWeight: "700", fontSize: 16, flexShrink: 1 },
+  amount: { color: themeColors.primary, fontWeight: "700" },
+  detail: { color: themeColors.text, marginTop: 6 },
+  meta: { color: themeColors.muted, fontSize: 12, marginTop: 4 },
+  note: { color: themeColors.muted, marginTop: 6, fontStyle: "italic" },
   actions: { flexDirection: "row", gap: 16, marginTop: 10 },
-  action: { color: Colors.primary, fontWeight: "700" },
-  danger: { color: Colors.red, fontWeight: "700" },
+  action: { color: themeColors.primary, fontWeight: "700" },
+  danger: { color: themeColors.danger, fontWeight: "700" },
 });

@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { TextInput, StyleSheet, View, Text } from 'react-native';
-import { Colors } from '@/constants/colors';
 
 interface Props {
   value: string;
@@ -8,6 +9,7 @@ interface Props {
 }
 
 const GroupNameInput: React.FC<Props> = ({ value, onChange }) => {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <Text style={styles.label}>GROUP NAME</Text>
@@ -21,23 +23,23 @@ const GroupNameInput: React.FC<Props> = ({ value, onChange }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { 
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  container: {
     width: '90%',
   },
-  label: { 
-    color: Colors.textGray,
+  label: {
+    color: themeColors.muted,
     fontSize: 16,
-    fontWeight: '600', 
+    fontWeight: '600',
     marginBottom: 16,
   },
   input: {
     borderWidth: 1,
-    borderColor: Colors.textGray,
+    borderColor: themeColors.muted,
     borderRadius: 8,
     padding: 16,
     fontSize: 18,
-    color: Colors.textGray,
+    color: themeColors.muted,
   },
 });
 

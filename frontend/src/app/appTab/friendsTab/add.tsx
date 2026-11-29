@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -11,7 +13,6 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
-import { Colors } from "../../../constants/colors";
 import CustomButton from "../../../components/appTab/Button_friendsTab_add";
 import { searchUsers, UserSearchResult } from "@/services/api";
 import { sendFriendRequest } from "@/services/friend";
@@ -29,6 +30,8 @@ function requestLabel(status: UserSearchResult["status"]) {
 }
 
 export default function AddFriendScreen() {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const userId = useReviewActor();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -116,7 +119,7 @@ export default function AddFriendScreen() {
     <View style={styles.container}>
       <TextInput
         placeholder="Search by name or username"
-        placeholderTextColor="#999"
+        placeholderTextColor={themeColors.placeholder}
         style={styles.search}
         value={query}
         onChangeText={setQuery}
@@ -125,7 +128,7 @@ export default function AddFriendScreen() {
       />
 
       {loading ? (
-        <ActivityIndicator color={Colors.primary} style={{ marginTop: 16 }} />
+        <ActivityIndicator color={themeColors.primary} style={{ marginTop: 16 }} />
       ) : null}
 
       {error ? (
@@ -171,21 +174,21 @@ export default function AddFriendScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
     padding: 16,
   },
   search: {
-    backgroundColor: "#1e2b24",
+    backgroundColor: themeColors.secondary,
     borderRadius: 12,
     padding: 12,
-    color: "white",
+    color: themeColors.text,
     marginBottom: 16,
   },
   card: {
-    backgroundColor: "#16231c",
+    backgroundColor: themeColors.secondary,
     padding: 14,
     borderRadius: 14,
     marginBottom: 12,
@@ -203,42 +206,42 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: "#22c55e",
+    backgroundColor: themeColors.primary,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   avatarText: {
-    color: "white",
+    color: themeColors.text,
     fontWeight: "700",
   },
   name: {
-    color: "white",
+    color: themeColors.text,
     fontSize: 16,
     fontWeight: "600",
   },
   username: {
-    color: "#9ca3af",
+    color: themeColors.muted,
     fontSize: 13,
     marginTop: 2,
   },
   empty: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     textAlign: "center",
     paddingTop: 24,
   },
   errorBox: {
-    backgroundColor: "#3a1d1d",
+    backgroundColor: themeColors.secondary,
     borderRadius: 10,
     padding: 12,
     marginBottom: 12,
   },
   errorText: {
-    color: "#ffb4b4",
+    color: themeColors.danger,
     fontSize: 13,
   },
   retryText: {
-    color: Colors.primary,
+    color: themeColors.primary,
     fontWeight: "700",
     marginTop: 6,
   },

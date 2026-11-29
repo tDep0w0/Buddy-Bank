@@ -1,12 +1,14 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { Modal, View, Text, StyleSheet, Image } from 'react-native';
-import { Colors } from '@/constants/colors';
 import type { DetailItem } from './ItemCard';
 import { formatCents } from '@/services/money';
 
 export default function ItemDetailSheet({
   visible, item, onClose,
 }: { visible: boolean; item?: DetailItem; onClose: () => void }) {
+  const styles = useThemedStyles(createStyles);
   if (!item) return null;
 
 
@@ -33,26 +35,26 @@ export default function ItemDetailSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: themeColors.overlay, justifyContent: 'flex-end' },
   sheet: {
-    backgroundColor: '#173326', borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    backgroundColor: themeColors.secondary, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 8, paddingBottom: 22,
-    borderTopWidth: 1, borderColor: Colors.border,
+    borderTopWidth: 1, borderColor: themeColors.border,
   },
-  grabber: { alignSelf: 'center', width: 48, height: 4, borderRadius: 2, backgroundColor: '#3c4a43', marginBottom: 10 },
-  name: { color: '#fff', fontWeight: '700', fontSize: 18, textAlign: 'center' },
-  amount: { color: Colors.primary, fontWeight: '800', fontSize: 24, textAlign: 'center', marginTop: 6 },
+  grabber: { alignSelf: 'center', width: 48, height: 4, borderRadius: 2, backgroundColor: themeColors.secondary, marginBottom: 10 },
+  name: { color: themeColors.text, fontWeight: '700', fontSize: 18, textAlign: 'center' },
+  amount: { color: themeColors.primary, fontWeight: '800', fontSize: 24, textAlign: 'center', marginTop: 6 },
   sharedPill: {
     alignSelf: 'center', marginTop: 6, paddingVertical: 2, paddingHorizontal: 10, borderRadius: 8,
-    backgroundColor: '#1e2f26', color: '#9edfb9', fontWeight: '700', fontSize: 12,
+    backgroundColor: themeColors.secondary, color: themeColors.positive, fontWeight: '700', fontSize: 12,
   },
   row: {
-    backgroundColor: '#11231b', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 12,
-    borderWidth: 1, borderColor: Colors.border, flexDirection: 'row', alignItems: 'center',
+    backgroundColor: themeColors.background, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 12,
+    borderWidth: 1, borderColor: themeColors.border, flexDirection: 'row', alignItems: 'center',
     marginBottom: 10,
   },
   ava: { width: 24, height: 24, borderRadius: 12, marginRight: 10 },
-  person: { color: '#fff', fontWeight: '600', flex: 1 },
-  right: { color: '#fff', fontWeight: '700' },
+  person: { color: themeColors.text, fontWeight: '600', flex: 1 },
+  right: { color: themeColors.text, fontWeight: '700' },
 });

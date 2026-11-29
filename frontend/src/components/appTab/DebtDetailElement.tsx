@@ -1,5 +1,6 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { View, Text, StyleSheet, Image, TouchableOpacity, ActivityIndicator } from "react-native";
-import { Colors } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 
 interface Props {
@@ -27,9 +28,11 @@ export default function DebtDetailElement({
   actionLabel = "Report payment",
   pendingText,
 }: Props) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const colorAmount = type === 'owe'
-    ? Colors.red
-    : Colors.primary;
+    ? themeColors.danger
+    : themeColors.primary;
   const avatarUrl = type === "owe" ? debtorImageUrl : creditorImageUrl;
 
   return (
@@ -58,11 +61,11 @@ export default function DebtDetailElement({
             accessibilityLabel={`Report offline payment of ${amount} to ${creditor}`}
           >
             {isSubmitting ? (
-              <ActivityIndicator color={Colors.background} />
+              <ActivityIndicator color={themeColors.onPrimary} />
             ) : (
               <>
                 <View style={styles.circle}>
-                  <Ionicons name="checkmark" size={22} color={Colors.primary} />
+                  <Ionicons name="checkmark" size={22} color={themeColors.primary} />
                 </View>
                 <Text style={styles.upText}>{actionLabel}</Text>
               </>
@@ -79,9 +82,9 @@ export default function DebtDetailElement({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   card: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 14,
     padding: 14,
     marginVertical: 10,
@@ -104,7 +107,7 @@ const styles = StyleSheet.create({
   },
 
   textLine: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 16,
     fontWeight: "600",
   },
@@ -124,14 +127,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     paddingVertical: 12,
     borderRadius: 12,
     width: '95%'
   },
 
   upText: {
-    color: Colors.background,
+    color: themeColors.onPrimary,
     fontWeight: "600",
     textAlign: "center",
     fontSize: 18
@@ -142,14 +145,14 @@ const styles = StyleSheet.create({
   },
 
   borrowerOnly: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 13,
     textAlign: "center",
     paddingVertical: 8,
   },
 
   pending: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 12,
     textAlign: "center",
     marginTop: 6,
@@ -160,8 +163,8 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 20,
     borderWidth: 2,
-    borderColor: Colors.background,
+    borderColor: themeColors.background,
     marginRight: 8,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
   },
 });

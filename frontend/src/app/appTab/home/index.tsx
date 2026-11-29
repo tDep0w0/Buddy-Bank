@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useMemo, useRef, useState } from "react";
+import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import Screen from "@/components/common/Screen";
 import Card from "@/components/common/Card";
@@ -15,14 +16,14 @@ import {
   getFinancialSummary,
   getFriendFinancialSummary,
   getPaymentReports,
-  type ActivityRead,
   type FinancialSummary,
 } from "@/services/finance";
 import { getGroups } from "@/services/group";
-import { activityLabel, activityTimestamp } from "@/services/activity";
-import { formatCents } from "@/services/money";
-import { projectHome } from "@/services/home";
-import { balanceCards } from "@/services/groupBalanceCards";
+import { activityLabel } from "@/services/activity";
+import { parseStoredMoneyToCents } from "@/services/money";
+import { projectHome, type HomeActivityRow } from "@/services/home";
+import { createHomeRefresh } from "@/services/homeRefresh";
+import { moneyDisplay, useStackedRows } from "@/components/common/FinancialAmount";
 import { eligibleContexts } from "@/services/eligibleContexts";
 import { activityLink } from "@/services/activityNavigation";
 import { sortActivity } from "@/services/groupActivityOrder";
@@ -43,10 +44,16 @@ function HomeView({ actor }: { actor: string }) {
   const { tokens } = useTheme();
   const { state, begin, succeed, fail } = useViewState();
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
-  const [activity, setActivity] = useState<ActivityRead[]>([]);
+  const runRefresh = useRef(createHomeRefresh()).current;
+  const [pulling, setPulling] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [activity, setActivity] = useState<HomeActivityRow[]>([]);
   const [contexts, setContexts] = useState<ReturnType<typeof eligibleContexts>>([]);
   const [choosing, setChoosing] = useState(false);
   const haptic = useHaptic();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = useStackedRows();
+  const c = tokens.colors;
 
   const load = useCallback(async (refresh = false) => {
     begin(refresh);
@@ -69,6 +76,7 @@ function HomeView({ actor }: { actor: string }) {
         throw new Error("Home totals are unavailable because an authorized amount could not be read.");
       }
       setSummary(overview);
+      setPending(result.pendingReportsCents);
       setActivity(result.recentActivity);
       succeed(refresh);
     } catch {
@@ -76,8 +84,13 @@ function HomeView({ actor }: { actor: string }) {
     }
   }, [actor, begin, fail, succeed]);
 
-  const refresh = useCallback(() => { void load(true); }, [load]);
+  const refresh = useCallback(() => runRefresh(() => load(true)), [runRefresh, load]);
   const { invalidate } = useSyncInvalidation(actor, refresh);
+  const pull = () => {
+    setPulling(true);
+    invalidate("focus");
+    void refresh().finally(() => setPulling(false));
+  };
 
   const openContextPicker = useCallback(async () => {
     try {
@@ -93,7 +106,6 @@ function HomeView({ actor }: { actor: string }) {
     }
   }, [actor]);
 
-  const cards = useMemo(() => balanceCards(summary?.groups ?? []), [summary]);
   const projection = useMemo(() => summary ? projectHome({
     summaries: [summary],
     activity: [],
@@ -101,111 +113,89 @@ function HomeView({ actor }: { actor: string }) {
     groups: summary.groups,
   }) : null, [summary]);
 
+  const groups = projection?.activeGroups.slice(0, 3) ?? [];
+  const net = projection?.netCents ?? 0;
+  const caption = { color: c.muted, fontSize: tokens.font.secondary };
+  const title = { color: c.text, fontSize: tokens.font.title, fontWeight: "600" as const };
+  const section = { ...title, fontSize: tokens.font.heading };
+  const icon = (name: React.ComponentProps<typeof Ionicons>["name"]) => function ActionIcon(color: string) { return <Ionicons name={name} size={18} color={color} />; };
+
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={[styles.heading, { color: tokens.colors.text }]}>Home</Text>
-        <StateView state={state} onRetry={() => { void load(false); }} skeleton={<Card><Text style={{ color: tokens.colors.muted }}>Loading overview…</Text></Card>}>
-          <View style={styles.balanceRow}>
-            <Card accessibilityLabel="Amount owed to you">
-              <Text style={styles.caption}>You are owed</Text>
-              <Text style={[styles.amount, { color: tokens.colors.primary }]}>
-                ${formatCents(Math.abs(projection?.owedToYouCents ?? 0))}
-              </Text>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={c.primary} colors={[c.primary]} />}>
+        <StateView state={state} onRetry={refresh}>
+          {projection && <>
+            <Card style={styles.overview}>
+              <Text accessibilityRole="header" style={caption}>Net balance · across groups</Text>
+              <Text style={{ color: net < 0 ? c.danger : net > 0 ? c.positive : c.text, fontSize: tokens.font.display, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{moneyDisplay(net, true)}</Text>
+              <View style={[styles.totals, { borderTopColor: c.divider }, stacked && styles.stack]}>
+                {[{ label: "You are owed", amount: projection.owedToYouCents, color: c.positive }, { label: "You owe", amount: projection.youOweCents, color: c.danger }].map(({ label, amount, color }) => (
+                  <View key={label} style={styles.total}><Text style={caption}>{label}</Text><Text style={{ ...title, color, fontVariant: ["tabular-nums"] }}>{moneyDisplay(amount)}</Text></View>
+                ))}
+              </View>
             </Card>
-            <Card accessibilityLabel="Amount you owe">
-              <Text style={styles.caption}>You owe</Text>
-              <Text style={[styles.amount, { color: tokens.colors.danger }]}>
-                ${formatCents(Math.abs(projection?.youOweCents ?? 0))}
-              </Text>
-            </Card>
+            {pending > 0 && <Text style={{ ...caption, color: c.warning }}>{moneyDisplay(pending)} reported · awaiting confirmation</Text>}
+          </>}
+          <View style={[styles.actions, (width < 390 || fontScale >= 1.2) && styles.stack]}>
+            <AccessiblePressable style={styles.action} label="Add expense" icon={icon("add")} onPress={() => { haptic("confirm"); void openContextPicker(); }} />
+            <AccessiblePressable style={styles.action} label="Payments" icon={icon("swap-horizontal-outline")} variant="secondary" onPress={() => router.push("/otherTab/paymentReports")} />
+            <AccessiblePressable style={styles.action} label="Spending" icon={icon("stats-chart-outline")} variant="secondary" onPress={() => router.push("/otherTab/spending")} />
           </View>
-          <Text style={styles.net}>Net (informational): ${formatCents(Math.abs(projection?.netCents ?? 0))}</Text>
-          <Text style={styles.caption}>Pending payment reports are not included in balances.</Text>
-
-          <View style={styles.actions}>
-            <AccessiblePressable
-              label="Add expense"
-              onPress={() => { haptic("confirm"); void openContextPicker(); }}
-            />
-            <AccessiblePressable
-              label="Payment reports"
-              variant="secondary"
-              onPress={() => router.push("/otherTab/paymentReports")}
-            />
-            <AccessiblePressable
-              label="Spending"
-              variant="secondary"
-              onPress={() => router.push("/otherTab/spending")}
-            />
+          {choosing && <Card>
+            <Text style={title}>Choose a group or friend</Text>
+            {contexts.length === 0 ? <Text style={caption}>No eligible groups or friends are available.</Text> : contexts.map((context) => (
+              <AccessiblePressable key={context.id} label={context.label} variant="secondary" onPress={() => {
+                setChoosing(false);
+                haptic("confirm");
+                router.push({ pathname: "/otherTab/addExpense", params: context.route.params });
+              }} />
+            ))}
+            <AccessiblePressable label="Close" variant="secondary" onPress={() => setChoosing(false)} />
+          </Card>}
+          <View style={styles.sectionLine}>
+            <Text accessibilityRole="header" style={section}>Groups</Text>
+            <AccessiblePressable label="See all groups" variant="secondary" onPress={() => router.navigate("/appTab/groupTab")} />
           </View>
-
-          {choosing ? (
-            <Card accessibilityLabel="Choose where to add an expense">
-              <Text style={styles.caption}>Choose a group or friend</Text>
-              {contexts.length === 0 ? (
-                <Text style={styles.caption}>No eligible contexts. Add a group or accepted friend first.</Text>
-              ) : contexts.map((context) => (
-                <AccessiblePressable
-                  key={context.id}
-                  label={context.label}
-                  variant="secondary"
-                  onPress={() => {
-                    setChoosing(false);
-                    haptic("confirm");
-                    router.push({
-                      pathname: "/otherTab/addExpense",
-                      params: context.route.params,
-                    });
-                  }}
-                />
-              ))}
-              <AccessiblePressable label="Close" variant="secondary" onPress={() => setChoosing(false)} />
-            </Card>
-          ) : null}
-
-          <Text accessibilityRole="header" style={styles.section}>Groups</Text>
-          {cards.length === 0 ? (
-            <Text style={styles.caption}>No shared groups yet.</Text>
-          ) : cards.map((card) => (
-            <Card key={card.groupId} accessibilityLabel={card.text}>
-              <Text style={styles.groupName}>{card.name}{card.archived ? " · Archived" : ""}{card.direct ? " · Direct" : ""}</Text>
-              <Text style={{ color: card.label === "You are owed" ? tokens.colors.primary : tokens.colors.muted }}>
-                {card.text}
-              </Text>
-            </Card>
-          ))}
-
-          <Text accessibilityRole="header" style={styles.section}>Recent activity</Text>
-          {activity.length === 0 ? (
-            <Text style={styles.caption}>No recent activity.</Text>
-          ) : activity.map((event) => {
+          {groups.length === 0 ? <Text style={caption}>No active shared groups yet.</Text> : groups.map((group) => {
+            const image = summary?.groups.find((g) => g.id === group.id)?.image_url;
+            return <Pressable key={group.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/otherTab/groupDetail", params: { id: group.id } })}
+              style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.selected : c.surface }]}>
+              {image && /^https?:\/\//.test(image) ? <Image source={{ uri: image }} style={styles.avatar} /> : <View style={[styles.avatar, { backgroundColor: c.secondary }]}><Ionicons name={group.direct ? "person-outline" : "people-outline"} size={18} color={c.primary} /></View>}
+              <View style={styles.main}>
+                <Text style={title} numberOfLines={2}>{group.name}</Text>
+                {group.direct && <Text style={caption}>Direct expenses</Text>}
+                {group.youOweCents > 0 && <Text style={{ ...caption, color: c.danger }}>You owe {group.youOweLabel}</Text>}
+                {group.owedToYouCents > 0 && <Text style={{ ...caption, color: c.positive }}>You are owed {group.owedToYouLabel}</Text>}
+                {!group.youOweCents && !group.owedToYouCents && <Text style={caption}>Settled up</Text>}
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={c.muted} />
+            </Pressable>;
+          })}
+          <Text accessibilityRole="header" style={[section, styles.activityHeading]}>Recent activity</Text>
+          {activity.length === 0 ? <Text style={caption}>No recent activity.</Text> : activity.map((event) => {
             const link = activityLink(event, actor);
-            return (
-              <Pressable
-                key={event.id}
-                disabled={!link.route}
-                accessibilityRole={link.route ? "button" : "text"}
-                accessibilityLabel={`${activityLabel(event.event_type)}. ${link.label}`}
-                onPress={() => {
-                  if (!link.route) return;
-                  const pathname = link.route === "/otherTab/expense-detail/index"
-                    ? "/otherTab/expense-detail"
-                    : link.route;
-                  router.push({ pathname, params: link.params });
-                }}
-                style={styles.activityRow}
-              >
-                <Text style={{ color: tokens.colors.text, fontWeight: "600" }}>{activityLabel(event.event_type)}</Text>
-                <Text style={styles.caption}>{link.label} · {activityTimestamp(event)}</Text>
-              </Pressable>
-            );
+            const eventTitle = event.event_type === "correction_approved" ? "Payment reversed" : activityLabel(event.event_type);
+            const name = event.event_type === "correction_approved" || event.event_type === "refund_recorded" ? "return-up-back-outline"
+              : event.event_type === "payment_confirmed" ? "checkmark-circle-outline" : event.event_type === "payment_reported" ? "time-outline" : "receipt-outline";
+            let amount: string | null = null;
+            try { if (event.amount != null) amount = moneyDisplay(parseStoredMoneyToCents(event.amount)); } catch { amount = null; }
+            const date = new Date(event.created_at);
+            const dateLabel = Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+            return <Pressable key={event.id} disabled={!link.route} accessibilityRole={link.route ? "button" : "text"} accessibilityLabel={[eventTitle, event.group_name, dateLabel, amount].filter(Boolean).join(". ")}
+              onPress={() => { if (link.route) router.push({ pathname: link.route === "/otherTab/expense-detail/index" ? "/otherTab/expense-detail" : link.route, params: link.params }); }}
+              style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.selected : c.surface }]}>
+              <View style={[styles.avatar, { backgroundColor: c.secondary }]}><Ionicons name={name} size={18} color={c.primary} /></View>
+              <View style={styles.main}>
+                <Text style={title}>{eventTitle}</Text>
+                <Text style={caption}>{[event.group_name, dateLabel].filter(Boolean).join(" · ")}</Text>
+                {amount && <Text style={{ ...caption, color: c.text, fontVariant: ["tabular-nums"] }}>{amount}</Text>}
+              </View>
+              {link.route && <Ionicons name="chevron-forward" size={16} color={c.muted} />}
+            </Pressable>;
           })}
         </StateView>
       </ScrollView>
-      <View style={styles.footer}>
-        <AccessiblePressable label="Refresh Home" variant="secondary" onPress={() => invalidate("focus")} />
-      </View>
     </Screen>
   );
 }
@@ -213,14 +203,15 @@ function HomeView({ actor }: { actor: string }) {
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 24 },
   centered: { justifyContent: "center", alignItems: "center" },
-  heading: { fontSize: 20, fontWeight: "700", marginBottom: 12 },
-  balanceRow: { flexDirection: "row", gap: 8 },
-  caption: { fontSize: 12, color: "#9CA3AF", marginTop: 4 },
-  amount: { fontSize: 20, fontWeight: "700", marginTop: 4 },
-  net: { fontSize: 13, color: "#9CA3AF", marginTop: 10 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 12 },
-  section: { fontSize: 16, fontWeight: "700", marginTop: 16, marginBottom: 8 },
-  groupName: { color: "white", fontWeight: "600" },
-  activityRow: { paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: "rgba(255,255,255,0.06)" },
-  footer: { paddingHorizontal: 16, paddingBottom: 8 },
+  overview: { gap: 8 },
+  totals: { flexDirection: "row", gap: 12, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, marginTop: 4 },
+  total: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 4 },
+  actions: { flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 16 },
+  stack: { flexDirection: "column" },
+  action: { flexGrow: 1, flexShrink: 1 },
+  sectionLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 },
+  activityHeading: { marginTop: 16, marginBottom: 12 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, padding: 12, marginBottom: 8, borderRadius: 12 },
+  avatar: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  main: { flex: 1, minWidth: 0, gap: 4 },
 });
