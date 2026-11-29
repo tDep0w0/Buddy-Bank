@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isSupportedReceiptType, prepareReceiptImage } from "./receiptImage";
 
 const mocked = vi.hoisted(() => ({ manipulateAsync: vi.fn() }));
 
@@ -9,8 +10,6 @@ vi.mock("expo-image-manipulator", () => ({
 // Local stand-in: this test verifies the preparation contract, not native
 // image manipulation or hosted Storage behavior.
 vi.mock("./receipt", () => ({ MAX_RECEIPT_BYTES: 12 }));
-
-import { isSupportedReceiptType, prepareReceiptImage } from "./receiptImage";
 
 describe("receipt image preparation (IMPLEMENTED, native behavior not verified here)", () => {
   beforeEach(() => mocked.manipulateAsync.mockReset());

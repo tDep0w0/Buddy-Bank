@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -64,7 +64,7 @@ export default function ProfileTab() {
   const [changingPwd, setChangingPwd] = useState(false);
 
   // Helpers: map image_url <-> AvatarValue
-  const avatarFromImageUrl = (imageUrl: string | null): AvatarValue | null => {
+  const avatarFromImageUrl = useCallback((imageUrl: string | null): AvatarValue | null => {
     if (!imageUrl) return null;
     if (/^default:/.test(imageUrl)) {
       const key = imageUrl.replace(/^default:/, "");
@@ -72,9 +72,9 @@ export default function ProfileTab() {
     }
     // coi là ảnh thật (public URL)
     return { type: "photo", uri: imageUrl } as AvatarValue;
-  };
+  }, []);
 
-  const avatarToImageStrategy = (a: AvatarValue | null) => {
+  const avatarToImageStrategy = useCallback((a: AvatarValue | null) => {
     if (!a) return { needsUpload: false, imageUrl: null as string | null };
     if (a.type === "default") {
       return { needsUpload: false, imageUrl: `default:${a.key}` };
@@ -84,7 +84,7 @@ export default function ProfileTab() {
       return { needsUpload: !isRemote, imageUrl: a.uri };
     }
     return { needsUpload: false, imageUrl: null };
-  };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -133,30 +133,9 @@ export default function ProfileTab() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [avatarFromImageUrl]);
 
-  // Header button (Edit/Save)
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        <TouchableOpacity
-          onPress={async () => {
-            if (isEditing) {
-              await handleSave();
-            } else {
-              setIsEditing(true);
-            }
-          }}
-        >
-          <Text style={styles.headerButton}>{isEditing ? (saving ? "Saving..." : "Save") : "Edit"}</Text>
-        </TouchableOpacity>
-      ),
-      headerBackTitleVisible: false,
-      headerTintColor: Colors.primary,
-    });
-  }, [navigation, isEditing, name, username, avatar, saving]);
-
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     if (!uid || !serverProfile || saving) return;
     const nameTrim = name.trim();
     const usernameTrim = username.trim().toLowerCase();
@@ -214,7 +193,19 @@ export default function ProfileTab() {
     } finally {
       setSaving(false);
     }
-  };
+  }, [uid, serverProfile, saving, name, username, avatar, profileMissing, avatarFromImageUrl, avatarToImageStrategy]);
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <TouchableOpacity onPress={isEditing ? handleSave : () => setIsEditing(true)}>
+          <Text style={styles.headerButton}>{isEditing ? (saving ? "Saving..." : "Save") : "Edit"}</Text>
+        </TouchableOpacity>
+      ),
+      headerBackTitleVisible: false,
+      headerTintColor: Colors.primary,
+    });
+  }, [navigation, isEditing, saving, handleSave]);
 
   const doSignOut = async () => {
     try {

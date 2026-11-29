@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, Text, View, StyleSheet } from 'react-native';
+import { Image } from 'react-native';
 
 type Props = {
   size?: number;
@@ -7,14 +7,7 @@ type Props = {
   name: string;
 };
 
-export const Avatar: React.FC<Props> = ({ size = 36, uri, name }) => {
-  const initials = name
-    .split(' ')
-    .map((s) => s[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-
+export const Avatar: React.FC<Props> = ({ uri }) => {
   if (uri) {
     return (
       <Image
@@ -31,17 +24,3 @@ export const Avatar: React.FC<Props> = ({ size = 36, uri, name }) => {
     />
   );
 };
-
-const styles = StyleSheet.create({
-  fallback: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-  },
-  text: {
-    color: '#E6EFE9',
-    fontWeight: '700',
-  },
-});

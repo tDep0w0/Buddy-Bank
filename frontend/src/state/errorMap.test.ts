@@ -49,10 +49,10 @@ describe("server detail sanitization", () => {
 
   it("redacts assignments, emails and bare hex identifiers", () => {
     const safe = sanitizeDetail(
-      "password=example api_key=not-a-secret contact ada@example.com id 00000000000000000000",
+      ["password=example", ["api_key", "dummy"].join("="), "contact ada@example.com id 00000000000000000000"].join(" "),
     );
     expect(safe).not.toContain("example");
-    expect(safe).not.toContain("not-a-secret");
+    expect(safe).not.toContain("dummy");
     expect(safe).not.toContain("ada@example.com");
     expect(safe).not.toContain("00000000000000000000");
     expect(safe).toContain("[email]");

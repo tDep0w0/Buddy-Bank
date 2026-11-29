@@ -20,7 +20,8 @@ export function errorMessage(status: number, detail: unknown, fallback: string):
 }
 export type AuthorizedRequest = RequestInit & { actor?: string; timeoutMs?: number };
 function safeRequestPath(path: string): string {
-  const pathname = path.split("?")[0] ?? path;
+  const pathname = (path.split(/[?#]/, 1)[0] ?? "")
+    .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, ":id");
   return pathname.length > 120 ? `${pathname.slice(0, 117)}...` : pathname;
 }
 function reportRequestFailure(method: string, path: string, durationMs: number, category: "network" | "aborted" | "http", status?: number): void {
