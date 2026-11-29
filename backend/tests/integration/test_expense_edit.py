@@ -57,12 +57,13 @@ async def test_itemized_edit_keeps_receipt_and_rejects_unowned_replacement(pg, s
     paid = [{"user_id": str(B), "amount": "7.00"}, {"user_id": str(C), "amount": "3.00"}]
     calls = []
 
-    def validate(path, actor):
+    async def validate(_db, path, actor):
         calls.append((path, actor))
         if path == foreign:
             raise HTTPException(status_code=403, detail="Receipt image belongs to another user.")
 
-    monkeypatch.setattr(expenses, "validate_receipt_object", validate)
+    monkeypatch.setattr(expenses, "require_receipt_owner", validate)
+    monkeypatch.setattr(expenses, "validate_receipt_object", lambda *_: None)
     itemized = _payload(splits=paid, items=[{"name": "Lunch", "price": "10.00", "splits": paid}])
     async with make_expense_client(session_factory, A) as client:
         created = await client.post("/api/expenses/", json={**itemized, "receipt_image_url": original})

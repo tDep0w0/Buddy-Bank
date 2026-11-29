@@ -13,6 +13,8 @@ import re
 import uuid
 
 from fastapi import HTTPException, status
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import supabase
 
@@ -25,6 +27,19 @@ _RECEIPT_PATH_RE = re.compile(
     r"^(?P<group_id>[0-9a-fA-F-]{36})/"
     r"[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|webp)$"
 )
+
+
+async def require_receipt_owner(db: AsyncSession, path: str, actor: uuid.UUID) -> None:
+    """Use provider-owned columns; Storage's info response omits the owner."""
+    result = await db.execute(text("""
+        select coalesce(to_jsonb(o)->>'owner_id', to_jsonb(o)->>'owner')
+          from storage.objects o where o.bucket_id = 'receipts' and o.name = :receipt_path
+        """), {"receipt_path": path})
+    row = result.one_or_none()
+    if row is None:
+        raise HTTPException(404, "Receipt image not found.")
+    if row[0] != str(actor):
+        raise HTTPException(403, "Receipt image belongs to another user.")
 
 
 def validate_receipt_path(path: str, group_id: uuid.UUID) -> str:
