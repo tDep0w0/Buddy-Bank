@@ -1,5 +1,7 @@
 # Progress and handoff
 
+- Phase 11.5: frontend-only Modern Minimal Fintech refinement on draft PR #6. See the [delivery report](PHASE-11.5-UI-UX-REPORT.md) and [owner walkthrough](VISUAL-QA-CHECKLIST.md). Authenticated device sign-off is still open; retained Supabase demo and A/B/C were not modified. Phase 12 and general optimization remain paused.
+
 - 2026-11-28: verified local and remote base `101190b476733f10840dcc8a25dcbba58b2d373f`; created local `feat/product-completion`; recorded baseline and read-only hosted catalog/aggregate evidence. No hosted writes, push or merge.
 - Local checkpoints: `267dc40` audit/plan; `cc90509` scoped drafts, group search and expense POST idempotency; `aa73ff1` username conflicts; `1c60463` owner edits; `c58d6ce` real friend debt summaries.
 - Phase 7 core follow-up and Phase 8 group lifecycle implemented locally. Reports: [Phase 7](PHASE-07-REPORT.md), [Phase 8](PHASE-08-REPORT.md). Their final local counts were 218 backend and 59 frontend; simulator rendered only unauthenticated routes.

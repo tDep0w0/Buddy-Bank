@@ -1,5 +1,7 @@
 # Phase 11 — Home, spending and shared UX foundations
 
+**Follow-up:** [Phase 11.5](PHASE-11.5-UI-UX-REPORT.md) supersedes this baseline's visual design and tracks Simulator evidence separately from prior [hosted API verification](AUTHENTICATED-E2E-REPORT.md).
+
 **Status:** locally **IMPLEMENTED / TESTED** on `feat/phase11-ux-dashboard-clean` from `main` `eb4de0dd43ed6a991d6111925171684d992d6015`. G01–G06 and H01–H18 have local helper/screen evidence. Hosted, authenticated-device and real accessibility/hardware acceptance remain **BLOCKED**. Phase 11 is in draft [PR #6](https://github.com/tDep0w0/Buddy-Bank/pull/6) and remains unmerged.
 
 ## Definitions

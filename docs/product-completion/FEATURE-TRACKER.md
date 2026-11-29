@@ -4,6 +4,14 @@ Status applies to the full acceptance criteria, not just a subtask. Reciprocal d
 
 Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCKED, DEFERRED WITH APPROVAL.
 
+## Phase 11.5
+
+| Feature | Status | Acceptance & evidence |
+| --- | --- | --- |
+| Semantic Light/Dark/System, persistence and navigation | TESTED | Palette and storage tests; actual System-mode login renders; native override persistence walkthrough still open. |
+| Home, responsive expense/receipt rows, balances and Spending | TESTED | Pure presentation/projection/refresh regressions; no authenticated Simulator acceptance. |
+| Authenticated visual and accessibility review | BLOCKED | See [Simulator checklist](VISUAL-QA-CHECKLIST.md); no per-screen acceptance or VoiceOver claim. |
+
 ## Phase 7
 
 | ID | Feature | Dependencies | Status | Acceptance & tests | Evidence |
