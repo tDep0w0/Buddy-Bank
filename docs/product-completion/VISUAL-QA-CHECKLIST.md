@@ -3,6 +3,7 @@
 Start FastAPI and Expo using the README, boot a Simulator and open `exp://127.0.0.1:8081` with `xcrun simctl openurl booted 'exp://127.0.0.1:8081'`. On Xcode 27 open Device Hub and select the running device in the sidebar; on older Xcode open Simulator. If automating, enable the controlling terminal in **System Settings → Privacy & Security → Accessibility**, reopen it, and ensure the display window is visible. Enter the approved development credentials locally; do not paste them into a report or terminal log.
 
 - [x] iPhone 16 Plus: login opened with System appearance switched to light and dark; private captures for both states.
+- [x] iPhone 16 Plus: Profile visible in an existing session under both OS appearances; this was a render check, not a selector or logout interaction.
 - [ ] Sign in as A. Home: one header, clean signed net and separate gross totals, contextual pending state, pull-to-refresh, all three quick actions, See all → Groups, and routeable recent activity.
 - [ ] Groups and group detail: search and archived filter, invitations, Expenses/Balances/Debts, add action clear of safe area. Try long descriptions, payer names and unknown purchase dates; verify another member never displays “You owe” for their own balance.
 - [ ] Friends/requests/detail: badges, permissions, shared groups, direct expense action, activity and no implied cross-group settlement.

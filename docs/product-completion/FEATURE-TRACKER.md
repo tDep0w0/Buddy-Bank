@@ -8,7 +8,7 @@ Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCK
 
 | Feature | Status | Acceptance & evidence |
 | --- | --- | --- |
-| Semantic Light/Dark/System, persistence and navigation | TESTED | Palette and storage tests; actual System-mode login renders; native override persistence walkthrough still open. |
+| Semantic Light/Dark/System, persistence and navigation | TESTED | Palette and storage tests; actual Login and Profile renders in both OS appearances; native override persistence walkthrough still open. |
 | Home, responsive expense/receipt rows, balances and Spending | TESTED | Pure presentation/projection/refresh regressions; no authenticated Simulator acceptance. |
 | Authenticated visual and accessibility review | BLOCKED | See [Simulator checklist](VISUAL-QA-CHECKLIST.md); no per-screen acceptance or VoiceOver claim. |
 
