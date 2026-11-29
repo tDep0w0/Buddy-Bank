@@ -52,3 +52,25 @@ npx expo export --platform ios --output-dir "$(mktemp -d)/buddy-bank-ios-export"
 On an **approved isolated Supabase** project, follow the migration plan and local demo guide to configure auth callback allowlists and storage. Start backend with `uvicorn app.main:app --reload --host 0.0.0.0 --port 8000` in its venv (use loopback for simulator only). From root, after `npm ci`, apply `./scripts/patch-expo-xcode27.sh` when using Xcode 27. From `frontend`, run `EXPO_OFFLINE=1 npx expo start --ios --port 8081` if compatible Expo Go is already installed. For physical iPhone use `npx expo start --host lan --port 8081` and `EXPO_PUBLIC_API_URL=http://<Mac-LAN-IP>:8000/api`, same network, plus a matching SDK 54 Expo Go or a separately provisioned compatible development build. The App Store build may not match SDK 54; do not claim support without checking.
 
 Record static checks, unit, DB integration, bundle, simulator UI, real iPhone and multi-user E2E as separate evidence. E2E uses 2–3 disposable accounts and exercises the full invitation, expense/receipt/refund, settlement, group lifecycle and account-switch scenarios in T03. Include after-each-event balances/debts, stale retries, user isolation and cross-device refresh behavior. No live financial test writes.
+
+## Runtime audit addendum (2026-11-28)
+
+Read-only hosted measurements were added to `PERFORMANCE-AUDIT.md`: login A/B/C, `/health`, direct DB round trip, Home/Groups/Friends/Group Detail/Friend Detail/Spending request counts and latencies. These are evidence, not pass claims: 76/80 authenticated calls failed because the hosted schema predates migrations needed by the backend.
+
+The targeted API client regression suite passed 7/7 after adding network-error classification. Full suites and hosted E2E remain gated by the blocked reset. No credential, token, email, ID, or receipt content was written to reports.
+
+## Full validation run (2026-11-28)
+
+| Check | Result |
+| --- | --- |
+| Backend pytest (disposable PostgreSQL container) | 251 passed, 4 pre-existing warnings |
+| Frontend `npm ci` (Node 22.23.5 / npm 10.9.9) | passed; 46 advisories reported, no forced major fixes applied |
+| Frontend lint | 0 errors, 8 pre-existing warnings |
+| Frontend typecheck | passed |
+| Frontend Vitest | 43 files, 253 tests passed |
+| Expo Doctor | 18/18 checks passed |
+| iOS export (`expo export --platform ios`) | passed, 1419 modules bundled |
+| Gitleaks Git-history scan | 1 finding: synthetic placeholder string in `errorMap.test.ts`; no real secret, no allowlist added |
+| Gitleaks filesystem scan with `--no-git` | 4 findings, all in ignored `.env` files; not committed |
+
+Hosted authenticated E2E remains blocked by the reset preconditions documented in `AUTHENTICATED-E2E-REPORT.md`.

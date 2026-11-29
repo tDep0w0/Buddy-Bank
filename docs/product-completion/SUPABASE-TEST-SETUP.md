@@ -49,3 +49,11 @@ On both Simulator and iPhone record the commit, device/runtime, approval referen
 6. Verify unsettled removal/leave/archive are rejected, record an offline settlement, remove a member and verify former access is gone while history remains. Reinvite, transfer ownership, archive/restore, check both tabs and immutable history. Verify a private receipt cannot be fetched by the outsider; an active member can sign attached history and an archived group cannot upload.
 
 Record gaps explicitly as **BLOCKED** until exercised. A simulator launch, an offline deeplink, a mocked auth test and a liveness `200` are not authenticated E2E.
+
+## Authorized reset attempt (2026-11-28) — BLOCKED
+
+The configured project ref was verified as `bxzvsnxjjohblxhgnqco` from both backend and frontend configuration. A/B/C were found and could sign in. Admin inspection showed **8 Auth users**, not three: five additional accounts exist (one unconfirmed, four older), and four application profile rows exist. Ownership cannot be verified, so destructive reset was stopped before any delete, truncate, or Auth change.
+
+A recoverable JSON backup of all public application rows plus schema metadata was created outside Git with mode `0600`; see `docs/product-completion/DEVELOPMENT-RESET-REPORT.md`. The `receipts` bucket was found public with one object; no Storage object was read for content or deleted.
+
+Do not replay `scripts/render-supabase-test-schema.sh` verbatim against a project that already has Auth users: `supabase/test-setup/000_clean_app_schema.sql` intentionally raises in that case. Use a private adapted renderer only after owner verification and backup. Additive migration of `009`–`018` was assessed and rejected as unsafe because several scripts rewrite existing rows or fail on missing prerequisites.

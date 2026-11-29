@@ -148,3 +148,14 @@ Statuses apply to the full acceptance criteria, not just code presence. `TESTED`
 | T14 | Documentation | T01 T03 | NOT STARTED | Accurate architecture/setup/migration/tests/LAN/callback instructions | — |
 | T15 | Resettable demo | T01 | NOT STARTED | Disposable-only seeded users/receipts/finance, gated reset | — |
 | T16 | Multi-device sync | T03 H03 | NOT STARTED | Verified supported refresh across lifecycle/financial changes | — |
+
+## Runtime hardening delta (2026-11-28)
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| LAN API URL helper | IMPLEMENTED | `scripts/update-dev-api-url.sh` resolves the active interface address |
+| Actionable network error + sanitized diagnostics | IMPLEMENTED / TESTED | `apiClient.ts` and `apiClient.test.ts`; 7/7 targeted tests passed |
+| `/v1/models` source classification | VERIFIED | Unrelated client probe; no Buddy-Bank caller or route |
+| Clean development reset | BLOCKED | 5 unverifiable additional Auth accounts; reset not performed |
+| Latest hosted schema | BLOCKED | Old 9-table schema; additive migration unsafe |
+| Three-account E2E A–L | BLOCKED | Only sign-in and 401 checks verified |
