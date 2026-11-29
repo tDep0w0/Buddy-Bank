@@ -244,3 +244,12 @@ CI runs both jobs with a disposable `postgres:16-alpine` service and no Supabase
 - Xcode 27 requires the local Expo CLI shim; re-run it after every `npm ci`.
 - `npm audit` still reports advisories that require major SDK upgrades; none was applied.
 - No public deployment, store publishing or live financial writes are performed by this repository's CI.
+
+## Runtime and development reset status (2026-11-28)
+
+- The hosted development project targets the same Supabase ref from backend and frontend, but it still has the old 9-table schema. Current backend endpoints therefore return HTTP 500 for most authenticated reads; see `docs/product-completion/PERFORMANCE-AUDIT.md`.
+- The authorized clean reset is **BLOCKED**: five Auth accounts beyond aliases A/B/C were found and their ownership cannot be verified. No Auth user, financial row, Storage object, or schema object was deleted.
+- The `receipts` Storage bucket is currently public and needs owner review during the reset window.
+- Repeated `GET /v1/models 404` requests are from an unrelated OpenAI-compatible client probing port 8000; Buddy-Bank has no such endpoint and did not call it.
+- iOS Simulator uses the development machine's LAN address, not `localhost`. Run `./scripts/update-dev-api-url.sh` before `expo start --localhost --port 8081 -c` whenever the Mac network address changes.
+- Network failures now produce an actionable error and sanitized development diagnostics; see `docs/product-completion/RUNTIME-ISSUES.md`.
