@@ -151,4 +151,8 @@ class ActivityRead(BaseModel):
     @field_validator("occurred_on", mode="before")
     @classmethod
     def validate_occurred_on(cls, value: object) -> datetime.date | None:
+        # PostgreSQL DATE arrives as a date; still reject datetime values and
+        # require ISO date-only syntax for strings.
+        if type(value) is datetime.date:
+            return value
         return _date(value, "occurred_on")
