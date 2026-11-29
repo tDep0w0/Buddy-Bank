@@ -1,6 +1,6 @@
 # Development reset report
 
-**Status: BLOCKED — destructive reset intentionally not performed.**
+**Current status: VERIFIED — authorized development reset completed.** The initial blocked checkpoint is retained below; see the executed-reset section for current evidence.
 
 This report records the pre-reset verification performed on 2026-11-28. No Auth user, application row, Storage object, or schema object was deleted, updated, or recreated.
 
@@ -67,3 +67,13 @@ If the owner verifies the five additional accounts and decides the project is di
 | Latest schema installed | BLOCKED — reset not performed |
 | RLS/RPC/Storage validated against latest schema | BLOCKED |
 | Generated types match latest schema | NOT EXECUTED — do not claim generation |
+
+## Authorized hosted reset — executed 2026-11-29 UTC
+
+The owner resolved the scope blocker. HTTPS and PostgreSQL hostname/certificate verification both succeeded against `bxzvsnxjjohblxhgnqco`; the PostgreSQL connection used the Supabase CA. The exact eight Auth IDs and original single Storage object matched the private inventory. A new mode-0600 `legacy-public.dump` (45,781 bytes) was restored into a disposable PostgreSQL 17 database with dependency stubs; all nine row counts matched. Receipt bytes were separately backed up outside Git. The dump includes public application data, not a managed Auth/Storage backup.
+
+The disposable rehearsal preserved the Auth set and Realtime publication and rejected mismatched identities. A second, always-rolled-back hosted rehearsal caught provider-owned Storage DDL and a UUID/text mismatch. The renderer asserts existing RLS instead of changing the managed table and casts the legacy owner field to text before the later migration installs the current owner check.
+
+Execution order: transactionally replace only the allowlisted application objects, reinstall through `018`, seed three zero-state profiles, and notify PostgREST; then delete the one proven receipt using the Storage API; then remove the five obsolete Auth users using the Auth Admin API. `RESTRICT` prevents dropping unknown dependents. On SQL failure roll back; after a committed SQL phase, inventory each external resource and reconcile from observed state rather than rerunning the renderer. A fully deleted Auth user cannot be restored from this public dump. For emergency application recovery, restore the PostgreSQL dump into disposable storage first; the old schema requires legacy Auth FK targets, so restoring to hosted after Auth deletion requires a separately reviewed mapping rather than direct replay.
+
+**VERIFIED:** five obsolete accounts and one obsolete receipt removed; exactly three accounts kept, with original IDs, identities, verified emails and metadata unchanged and existing passwords still working. Three valid profiles and no pre-existing group/friend/financial rows at the acceptance gate. Hosted: **17 application tables, 98 PostgreSQL constraints** (all public constraint kinds), 46 indexes, 17 public functions, 13 non-internal application triggers and 13 public policies; all 17 tables have RLS. Realtime membership preserved. Receipts private. Public TypeScript types generated against the installed schema, then compiled. Ordinary-user hosted RLS, RPC and storage evidence is recorded in the E2E report.

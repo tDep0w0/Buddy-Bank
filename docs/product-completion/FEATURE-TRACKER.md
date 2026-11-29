@@ -159,3 +159,7 @@ Statuses apply to the full acceptance criteria, not just code presence. `TESTED`
 | Clean development reset | BLOCKED | 5 unverifiable additional Auth accounts; reset not performed |
 | Latest hosted schema | BLOCKED | Old 9-table schema; additive migration unsafe |
 | Three-account E2E A–L | BLOCKED | Only sign-in and 401 checks verified |
+
+### Hosted development update
+
+Development rebuild and generated types: **VERIFIED**. Hosted smoke covers core group, friendship, settlement, correction, refund, direct context, and private receipt paths; coverage limits and the retained demonstration dataset are in [the E2E report](AUTHENTICATED-E2E-REPORT.md). Authenticated mobile test matrix remains open.

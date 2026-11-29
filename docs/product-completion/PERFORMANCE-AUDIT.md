@@ -63,3 +63,19 @@ Backend median warm latency across 20 endpoints: **291.9 ms**. Failed authentica
 | zero unhandled network exceptions | IMPLEMENTED at API boundary; full app not verified |
 
 Status: IMPLEMENTED/TESTED network diagnostics; VERIFIED latency probes; BLOCKED authenticated screens.
+
+## Authorized reset follow-up — working fixture, 2026-11-29 UTC
+
+The broken-schema checkpoint above is not a latency baseline. A new 20-read matrix used the same repetition count (4 × 20), but valid hosted fixture IDs and a nonempty eligible-invitee query. Twelve Home samples fire four independent reads in parallel. These are API timings from the dev host to the real FastAPI service and hosted Supabase; they are not screen-ready or release timings. Quantiles use inclusive interpolation.
+
+| Metric | Broken schema | Functional reference | After fixes / batching |
+| --- | --- | --- | --- |
+| Hosted read matrix | 76/80 reported failures | Reference for timing only: successful authorized activity requests, below | **80/80 successful**, no unexpected HTTP failures |
+| Successful read p50 / p95 | Not comparable | — | 464.9 / 990.2 ms (n=80, pooled) |
+| Home, four parallel API requests | All four failed | — | 408.0 / 591.6 ms p50/p95 (n=12) |
+| Friend Activity, two shared groups | Not comparable | 645.2 / 845.3 ms, sequential group queries | 647.7 / 946.8 ms, batched (n=12 each, alternating in-process ASGI with real hosted Auth/DB) |
+| Local health | 1.0 / 1.3 ms warm | — | 2.1 / 6.6 ms (n=12) |
+
+Warm profile samples (n=12 each): hosted Auth verification 75.6 / 286.1 ms p50/p95; pool acquisition 120.8 / 536.0 ms; trivial SQL after checkout 80.4 / 239.4 ms. These are separate probes and must not be summed into individual request timings. Expense submission single samples: 1,168.4–3,304.8 ms across different inputs; one payment confirmation sample: 1,279.5 ms. One three-account login pass: A 311.1 ms, B 156.7 ms, C 169.1 ms.
+
+The Friend Activity change trades one query per authorized group for a single bounded SQL query, with identical responses in the paired comparison. It did **not** demonstrate a latency improvement on the two-group fixture. Warm authenticated p95 remains above 500 ms; variable hosted Auth and database path timings contribute, and no verification or connection health checks were removed. Mobile startup/login-to-Home, cached tab navigation, production-like runtime, duplicate in-flight requests and client-side rendering were not measured in this follow-up. The old and new matrices are comparable for success coverage, not a like-for-like latency comparison.

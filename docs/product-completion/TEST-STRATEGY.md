@@ -74,3 +74,11 @@ The targeted API client regression suite passed 7/7 after adding network-error c
 | Gitleaks filesystem scan with `--no-git` | 4 findings, all in ignored `.env` files; not committed |
 
 Hosted authenticated E2E remains blocked by the reset preconditions documented in `AUTHENTICATED-E2E-REPORT.md`.
+
+### Authorized hosted validation follow-up
+
+The local rebuild rehearsal is a separate regression alongside the unchanged fresh-project and upgrade tests. Frontend validation: `npm ci`, lint (zero warnings/errors), typecheck, 43 files / 253 Vitest tests, Expo compatibility and Doctor (18/18), and iOS export passed. The eight warnings were reproduced before editing: six unused definitions, one import order issue and one unstable/stale header callback dependency. These were fixed rather than suppressed.
+
+Backend: 253 passed against disposable PostgreSQL, including fresh-schema and historical preservation coverage. Hosted read matrix: 80/80 successful after the runtime fixes and using valid query parameters. The frontend install reports 46 dependency advisories; no forced upgrade was applied.
+
+GitHub's prior Gitleaks log showed v8.24.3 and `--no-merges --first-parent 6315c10^..50e5513` (six commits). The earlier local v8.30.1 whole-history scan included the off-range `2f1b372` synthetic fixture; the directory scan also included ignored dotenv files. The synthetic assignment was changed without dropping the redaction assertion; no check bypass, allowlist, or history rewrite was applied.

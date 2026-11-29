@@ -253,3 +253,17 @@ CI runs both jobs with a disposable `postgres:16-alpine` service and no Supabase
 - Repeated `GET /v1/models 404` requests are from an unrelated OpenAI-compatible client probing port 8000; Buddy-Bank has no such endpoint and did not call it.
 - iOS Simulator uses the development machine's LAN address, not `localhost`. Run `./scripts/update-dev-api-url.sh` before `expo start --localhost --port 8081 -c` whenever the Mac network address changes.
 - Network failures now produce an actionable error and sanitized development diagnostics; see `docs/product-completion/RUNTIME-ISSUES.md`.
+
+### Hosted reset follow-up
+
+The development project was rebuilt; the old-schema warning above is historical. A/B/C and a small synthetic demo are available. See [hosted verification and limits](docs/product-completion/AUTHENTICATED-E2E-REPORT.md).
+
+Run the backend in one terminal and Expo in another from the repository root:
+
+```sh
+(cd backend && venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000)
+./scripts/update-dev-api-url.sh
+(cd frontend && npm exec -- expo start --localhost --port 8081 -c)
+```
+
+With an iPhone Simulator booted, open Expo Go with `xcrun simctl openurl booted 'exp://127.0.0.1:8081'`. Use the approved local test credentials, never committed. For a physical iPhone use the same reachable LAN for backend and Metro; physical device behavior was not verified here.

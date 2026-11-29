@@ -41,3 +41,12 @@ Statuses: IMPLEMENTED, TESTED, VERIFIED, BLOCKED.
 - **Root cause:** pre-reset hosted configuration drift.
 - **Fix:** deferred to the authorized reset window with policy validation.
 - **Status:** BLOCKED.
+
+## Hosted follow-up
+
+- An already-running Uvicorn process timed out on its first protected query after the schema change. Restarting the known Buddy-Bank process restored that path; no unrelated processes were terminated. The exact cause of that one timeout was not isolated.
+- **Receipt draft/attach 403:** hosted Storage `info()` omits owner fields. The backend now consults provider-managed `storage.objects.owner_id` (legacy `owner` fallback) after group/path authorization, keeping the image byte and format checks. Real ordinary-user upload, draft signing, attachment and protected download passed.
+- **Dated activity 500:** PostgreSQL returns `DATE` as a Python date; output validation now accepts that representation but still rejects timestamps.
+- **Friend Detail 500:** the reused debt query needed an explicit null group filter, and zero-debt shared rows did not provide the aliases required by the assembler. Both fixed with an integration fixture covering shared history.
+- **Diagnostics:** frontend route logs now mask UUID path segments and drop query/fragment. Expo sign-in rendered on Simulator; authenticated mobile UX has not been verified.
+- **AI extraction remains blocked:** an actual synthetic private receipt request returned 502. OpenRouter's key endpoint returned 401 with the configured key, while its public catalog listed the configured model. Replace the backend-only key before retrying; manual receipt attachment is verified independently.

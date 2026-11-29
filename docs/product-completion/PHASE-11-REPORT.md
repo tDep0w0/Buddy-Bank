@@ -84,3 +84,7 @@ Backend was unchanged in Phase 11; its Phase 10 evidence remains `251 passed, 4 
 ## Post-checkpoint runtime addendum (2026-11-28)
 
 This Phase 11 branch remains locally implemented/tested. Hosted verification is still **BLOCKED**: the approved reset could not be performed because five additional Auth accounts with unverifiable ownership were found. The hosted schema is still the old 9-table schema, so Home/Groups/Friends/Detail/Spending API reads mostly return 500. Network diagnostics and a LAN URL helper were added; `/v1/models` was classified as an unrelated inbound probe. See `DEVELOPMENT-RESET-REPORT.md`, `PERFORMANCE-AUDIT.md`, `AUTHENTICATED-E2E-REPORT.md`, and `RUNTIME-ISSUES.md`.
+
+### Authorized hosted verification follow-up
+
+The development-only rebuild completed and A/B/C retained their identities; see [reset](DEVELOPMENT-RESET-REPORT.md), [E2E](AUTHENTICATED-E2E-REPORT.md), and [performance](PERFORMANCE-AUDIT.md). Hosted API evidence does not establish authenticated Simulator interaction coverage. PR #6 remains draft; Phase 12 has not started.

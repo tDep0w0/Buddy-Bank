@@ -57,3 +57,7 @@ The configured project ref was verified as `bxzvsnxjjohblxhgnqco` from both back
 A recoverable JSON backup of all public application rows plus schema metadata was created outside Git with mode `0600`; see `docs/product-completion/DEVELOPMENT-RESET-REPORT.md`. The `receipts` bucket was found public with one object; no Storage object was read for content or deleted.
 
 Do not replay `scripts/render-supabase-test-schema.sh` verbatim against a project that already has Auth users: `supabase/test-setup/000_clean_app_schema.sql` intentionally raises in that case. Use a private adapted renderer only after owner verification and backup. Additive migration of `009`–`018` was assessed and rejected as unsafe because several scripts rewrite existing rows or fail on missing prerequisites.
+
+### Authorized reset follow-up
+
+Hosted reset now complete; see [reset evidence and recovery notes](DEVELOPMENT-RESET-REPORT.md). Do not run the empty-project renderer on hosted. `scripts/render-buddy-bank-rebuild.py` is SQL generation only, and the matching legacy rebuild was rehearsed under a caller-owned transaction with exact scope and backup checks. Do not replay it against the now-installed schema. Real Supabase Auth, Storage and PostgREST were checked separately from the disposable rehearsal.
