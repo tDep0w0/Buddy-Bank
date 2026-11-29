@@ -94,6 +94,29 @@ async def list_activity(
     return [dict(row) for row in result.mappings().all()]
 
 
+async def list_shared_group_activity(
+    db: AsyncSession, group_ids: list[uuid.UUID], *, limit: int = 50
+) -> list[dict[str, object]]:
+    """Merge the most recent events from already-authorized shared groups."""
+    if not group_ids:
+        return []
+    result = await db.execute(text("""
+        select a.id, a.group_id, a.event_type, a.actor_id, u.realname as actor_name,
+               a.subject_type, a.subject_id, a.amount, a.occurred_on, a.metadata, a.created_at
+          from unnest(cast(:groups as uuid[])) as groups(id)
+          cross join lateral (
+              select * from public.financial_activity a
+               where a.group_id = groups.id
+               order by a.created_at desc, a.id desc
+               limit :limit
+          ) a
+          left join public."user" u on u.id = a.actor_id
+         order by a.created_at desc, a.id desc
+         limit :limit
+        """), {"groups": group_ids, "limit": max(1, min(limit, 100))})
+    return [dict(row) for row in result.mappings().all()]
+
+
 async def list_user_activity(
     db: AsyncSession,
     actor: uuid.UUID,
