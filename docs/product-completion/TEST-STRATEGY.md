@@ -81,4 +81,6 @@ The local rebuild rehearsal is a separate regression alongside the unchanged fre
 
 Backend: 253 passed against disposable PostgreSQL, including fresh-schema and historical preservation coverage. Hosted read matrix: 80/80 successful after the runtime fixes and using valid query parameters. The frontend install reports 46 dependency advisories; no forced upgrade was applied.
 
+[GitHub Actions run 46224805595](https://github.com/tDep0w0/Buddy-Bank/actions/runs/46224805595) passed backend, frontend and secret-scan at `c2e83eeacafc15dc6ff64fee85fd54c12984705f`, the implementation checkpoint before the final documentation follow-up.
+
 GitHub's prior Gitleaks log showed v8.24.3 and `--no-merges --first-parent 6315c10^..50e5513` (six commits). The earlier local v8.30.1 whole-history scan included the off-range `2f1b372` synthetic fixture; the directory scan also included ignored dotenv files. The synthetic assignment was changed without dropping the redaction assertion; no check bypass, allowlist, or history rewrite was applied.

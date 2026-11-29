@@ -38,24 +38,24 @@ All requests below used ordinary authenticated sessions. Simulator smoke verifie
 
 | Scenario | Expected | Actual hosted API evidence | Mobile UI |
 | --- | --- | --- | --- |
-| A | Three working isolated identities | A/B/C sign-in with original identities and profile via PostgREST; missing token returns 401. Persistence, expiry, and switching not exercised in-app. | Sign-in screen rendered; authenticated flow pending |
-| B | Friendship lifecycle and retained history | Send, duplicate-key replay, badge, cancel, decline, accept and remove. Friendship-only detail intentionally denies after removal; direct ledger stays visible to both members. | Not exercised |
-| C | Group lifecycle and role isolation | Invite and accept, member edit denial, promote, admin edit, transfer both ways, archive and restore. Hosted decline/leave/removal not exercised. | Not exercised |
+| A | Three working isolated identities | A/B/C sign-in with original identities and profile via PostgREST; missing token returns 401. For each account, Auth refresh retained the same identity, session-only logout returned 204, and refreshing that signed-out session was denied. Natural access-token expiry was not exercised. | Sign-in screen rendered; persistence, expiry recovery, logout, switching, cache and draft isolation not exercised in-app |
+| B | Friendship lifecycle and retained history | Send, same-key replay, different-key duplicate and reciprocal conflicts (409), badge, cancel, decline, accept and remove. A could not read the B/C request (404); its cancellation cleared the badge. Friendship-only detail intentionally denies after removal; direct ledger stays visible to both members. | Not exercised |
+| C | Group lifecycle and role isolation | Invite, accept, decline, member edit and invite denial, promote, admin edit, transfer both ways, archive and restore. A non-invitee could not accept; acceptance after decline returned 409. A nonzero balance blocked both leave and manager removal (409). Successful zero-balance leave/removal were not exercised hosted. | Not exercised |
 | D | $120 equal expense, zero-sum | +80/-40/-40 exactly; non-owner deletion rejected. | Not exercised |
 | E | Multiple payers, zero-sum | +40/0/-40 exactly. | Not exercised |
-| F | Advanced accounting | Hosted equal cent remainder (33.34/33.33/33.33), percentage (60/36/24) and weighted shares (60/30/30) verified. Each temporary expense was edited and deleted via the revision-checked API; balances returned to the original values. Itemized tax, tip, fees, discounts and full refund are not included in this hosted subset. | Not exercised |
+| F | Advanced accounting | Hosted equal cent remainder (33.34/33.33/33.33), percentage (60/36/24) and weighted shares (60/30/30) verified. Itemized $50 subtotal + $4 tax + $6 tip + $2 fees − $2 discount reconciled to $60 ($24/$36 lines); a mismatched total returned 422 without changing balances. Temporary expenses were removed via the revision-checked API and original balances restored. Full refund was not exercised hosted. | Not exercised |
 | G | Confirmation gates and history | Pending has no effect; 15 confirmation reduces B's 40 to 25; replay unchanged, borrower denial; dispute and cancel tested on separate reports; retired route 410. | Not exercised |
 | H | Append-only correction | Rejection and approval with requester authorization checks; exact restoration of +80/-40/-40 and retained activity. | Not exercised |
 | I | Refund after settlement | A receives 40, reductions equally allocated. A -20/B +20; original 50 settlement remains confirmed. | Not exercised |
 | J | Canonical direct ledger | Concurrent create returns one context; outsider rejected; activity remains visible after friendship removal. | Not exercised |
-| K | Private receipt | Authenticated upload, owner draft, attachment without AI, other member signed download, public/outsider denied; TTL 300 seconds returned. Actual expiry wait and replacement not run. Real synthetic AI call returned 502; OpenRouter rejected the configured key (401 on its key endpoint). The temporary AI image was deleted. | Not exercised |
+| K | Private receipt | Authenticated upload, owner draft, attachment without AI, other member signed download, public/outsider denied. A temporary expense accepted an owner-uploaded replacement; a foreign-owner draft and replacement were denied (403), and the detached path no longer issued attached URLs (404). Replacement fixture and its three synthetic images were removed. Real synthetic AI call returned 502; OpenRouter rejected the configured key (401 on its key endpoint). The temporary AI image was deleted. | Not exercised |
 | L | Hosted permission boundaries | Uninvited and cross-group PostgREST rows hidden, retired RPC unavailable to ordinary actor, outsider group/receipt denied. Not a complete permission matrix. | Not exercised |
 
 ### Retained demonstration dataset
 
 - **Demo · Shared trip** (A/B/C): one $120 expense, A +80/B −40/C −40. The $15 report is reversed following correction; the two $1 reports are terminal (one disputed, one cancelled), with no balance effect.
-- **Demo · Multiple payers** (A/B/C): one $120 expense with 80/40 payer contributions, A +40/B 0/C −40. Temporary split exercises were deleted via the API; their immutable activity history remains.
-- **Demo · Refund after settlement** (A/B): one $100 expense with one private synthetic image, one confirmed $50 report, one $40 refund to A; A −20/B +20.
+- **Demo · Multiple payers** (A/B/C): one $120 expense with 80/40 payer contributions, A +40/B 0/C −40. Temporary split and itemized exercises were deleted via the API; their immutable activity history remains.
+- **Demo · Refund after settlement** (A/B): one $100 expense with one private synthetic image, one confirmed $50 report, one $40 refund to A; A −20/B +20. The follow-up invitation to C was declined; C remains outside the group.
 - **Canonical A/B direct context**: one $8 expense, A +4/B −4. A/B friendship was removed; A/C friendship remains for the demo. Cancelled and declined request history remains. No pending demo payments are intended.
 
 The included smoke script is an empty-environment fixture runner, not a hosted reset command. Do not rerun it against the retained demo; its recovery switches require the corresponding exact fixture stage.
