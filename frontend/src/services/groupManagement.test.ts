@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { groupPermissions, saveGroupSettings } from "./groupManagement";
+import { groupAction, groupPermissions, saveGroupSettings } from "./groupManagement";
 
 const { getAuthHeaders } = vi.hoisted(() => ({ getAuthHeaders: vi.fn() }));
 vi.mock("./api", () => ({ API_URL: "http://api.test/api", getAuthHeaders }));
@@ -27,4 +27,18 @@ it("rejects a stale actor before dispatching a group write", async () => {
   await expect(saveGroupSettings("old-actor", "trip", "New name", null)).rejects.toThrow("session changed");
   expect(getAuthHeaders).toHaveBeenCalledWith(true, "old-actor");
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("archives and restores with the existing owner routes and preserves conflicts", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Resolve pending payments first." }), { status: 409 }));
+  vi.stubGlobal("fetch", fetch);
+  getAuthHeaders.mockResolvedValue({ Authorization: "Bearer test" });
+  await expect(groupAction("owner", "trip", "archive")).resolves.toBeUndefined();
+  await expect(groupAction("owner", "trip", "restore")).resolves.toBeUndefined();
+  await expect(groupAction("owner", "trip", "archive")).rejects.toThrow("Resolve pending payments first.");
+  expect(fetch.mock.calls.map(([url, req]) => [url, req.method])).toEqual([
+    ["http://api.test/api/groups/trip/archive", "POST"], ["http://api.test/api/groups/trip/restore", "POST"], ["http://api.test/api/groups/trip/archive", "POST"],
+  ]);
 });

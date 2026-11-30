@@ -11,17 +11,17 @@ import { reviewStore, useReviewActor } from "@/services/reviewStore";
 
 export default function GroupMembersScreen() {
   const styles = useThemedStyles(createGroupStyles);
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, edit } = useLocalSearchParams<{ id?: string; edit?: string }>();
   const actor = useReviewActor();
   if (!actor || typeof id !== "string") return <View style={[styles.screen, styles.content]}><Text style={styles.text}>Sign in and select a group.</Text></View>;
-  return <GroupMembers key={`${actor}:${id}`} actor={actor} id={id} />;
+  return <GroupMembers key={`${actor}:${id}`} actor={actor} id={id} startEditing={edit === "1"} />;
 }
 
-function GroupMembers({ actor, id }: { actor: string; id: string }) {
+function GroupMembers({ actor, id, startEditing }: { actor: string; id: string; startEditing: boolean }) {
   const styles = useThemedStyles(createGroupStyles);
   const { tokens: { colors: themeColors } } = useTheme();
   const [group, setGroup] = useState<GroupManagement>();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [refreshing, setRefreshing] = useState(false);

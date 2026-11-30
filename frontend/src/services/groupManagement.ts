@@ -1,4 +1,4 @@
-import { API_URL, getAuthHeaders } from "./api";
+import { apiRequest } from "./apiClient";
 
 export type Role = "owner" | "admin" | "member";
 export type GroupProfile = { id: string; realname: string; username: string; image_url: string | null };
@@ -14,17 +14,9 @@ export type GroupManagement = {
 
 type Mutation = { method: "POST" | "PUT" | "DELETE"; body?: object };
 async function request<T>(actor: string, path: string, mutation?: Mutation): Promise<T> {
-  const headers = await getAuthHeaders(!!mutation?.body, actor);
-  if (!headers.Authorization) throw new Error("Your session changed. Sign in again.");
-  const response = await fetch(`${API_URL}/groups${path}`, {
-    headers, method: mutation?.method, body: mutation?.body ? JSON.stringify(mutation.body) : undefined,
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    if (response.status < 500 && typeof data?.detail === "string") throw new Error(data.detail);
-    throw new Error(response.status === 422 ? "Check the group details and try again." : "Unable to complete the group request. Try again.");
-  }
-  return response.status === 204 ? undefined as T : response.json();
+  return apiRequest<T>(`/groups${path}`, mutation
+    ? { actor, method: mutation.method, body: mutation.body ? JSON.stringify(mutation.body) : undefined }
+    : { actor });
 }
 
 export const createGroup = (actor: string, name: string, inviteeIds: string[]) =>

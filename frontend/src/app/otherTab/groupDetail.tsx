@@ -3,6 +3,7 @@ import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   View,
+  Alert,
   Text,
   StyleSheet,
   TouchableOpacity,
@@ -34,7 +35,8 @@ import { canReportPayment } from "@/services/settlement";
 import { searchExpenses, type ExpenseFilters } from "@/services/expense";
 import { DEFAULT_CATEGORIES } from "@/constants/categories";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
-import { useReviewActor } from "@/services/reviewStore";
+import { reviewStore, useReviewActor } from "@/services/reviewStore";
+import { getManagement, groupAction, groupPermissions } from "@/services/groupManagement";
 import { createLatestRequest } from "@/services/latestRequest";
 import OccurrenceDatePicker from "@/components/appTab/addExpense/OccurrenceDatePicker";
 
@@ -70,6 +72,8 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   const [members, setMembers] = useState<{id: string; name: string}[]>([]);
   const [balances, setBalances] = useState<GroupBalance[]>([]);
   const [debts, setDebts] = useState<OutstandingDebt[]>([]);
+  const [debtState, setDebtState] = useState<"loading" | "ready" | "error">("loading");
+  const retryDebts = useRef<() => void>(() => {});
   const [reports, setReports] = useState<PaymentReportItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -110,27 +114,16 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   }, [activeTab, actorId, authorized, filters, groupId, pages]);
   const archived = !!group?.archived_at;
   const pendingCents = pendingReportCents(reports, groupId);
-
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: group?.name ?? "Group Details",
-      headerRight: () => group ? <TouchableOpacity style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Group members and settings" onPress={() => router.push({ pathname: "/otherTab/groupMembers", params: { id: groupId } })}>
-        <Ionicons name="people-outline" size={24} color={themeColors.primary} />
-      </TouchableOpacity> : null,
-    });
-  }, [navigation, group, groupId, styles.iconButton, themeColors.primary]);
+  const menuBusy = useRef(false);
 
   const fetchData = useCallback(async () => {
     const current = latest.start();
     try {
       setError(null);
-      const [info, balanceRows, members, openDebts, incoming, outgoing] = await Promise.all([
+      const [info, balanceRows, members] = await Promise.all([
         getGroupInfo(groupId, actorId),
         getBalances(groupId, actorId),
         getGroupMembers(groupId, true),
-        getDebts(groupId, actorId),
-        getPaymentReports("incoming", actorId),
-        getPaymentReports("outgoing", actorId),
       ]);
       if (!current()) return;
       setGroup(info.group);
@@ -138,8 +131,6 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
       setUserExpenseCents(info.userExpenseCents);
       setTotalExpenseCents(info.totalExpenseCents);
       setBalances(balanceRows as GroupBalance[]);
-      setDebts(openDebts);
-      setReports([...incoming, ...outgoing].sort((a, b) => b.created_at.localeCompare(a.created_at)));
     } catch (e: any) {
       if (current()) {
         setGroup(null);
@@ -152,6 +143,47 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
     }
   }, [groupId, actorId, latest]);
 
+  const openMenu = useCallback(async () => {
+    if (menuBusy.current) return;
+    menuBusy.current = true;
+    const members = (edit = false) => router.push({ pathname: "/otherTab/groupMembers", params: { id: groupId, ...(edit ? { edit: "1" } : {}) } });
+    const confirm = (action: "archive" | "restore" | "leave", label: string, message: string) => {
+      Alert.alert(`${label}?`, message, [{ text: "Cancel", style: "cancel" }, { text: label, style: action === "restore" ? "default" : "destructive", onPress: async () => {
+        if (menuBusy.current || reviewStore.getActor() !== actorId) return;
+        menuBusy.current = true;
+        try {
+          await groupAction(actorId, groupId, action);
+          if (reviewStore.getActor() !== actorId) return;
+          if (action === "leave") router.dismissTo("/appTab/groupTab");
+          else await fetchData();
+        } catch (cause) {
+          if (reviewStore.getActor() === actorId) Alert.alert(`Could not ${label.toLowerCase()}`, cause instanceof Error ? cause.message : "Refresh the group before trying again.");
+        } finally { menuBusy.current = false; }
+      } }]);
+    };
+    try {
+      const management = await getManagement(actorId, groupId);
+      if (reviewStore.getActor() !== actorId || !navigation.isFocused()) return;
+      const archived = !!management.archived_at;
+      const p = groupPermissions(management.role, archived);
+      const buttons = [{ text: "View members", onPress: () => members() }];
+      if (p.manage) buttons.push({ text: "Edit group", onPress: () => members(true) });
+      if (p.archive) buttons.push(archived
+        ? { text: "Restore group", onPress: () => confirm("restore", "Restore group", "Members can resume activity. Cancelled invitations are not restored.") }
+        : { text: "Archive group", onPress: () => confirm("archive", "Archive group", "Outstanding balances and pending financial operations must be resolved first. History stays readable, and pending invitations are cancelled.") });
+      if (p.leave) buttons.push({ text: "Leave group", onPress: () => confirm("leave", "Leave group", "You will lose access to the group. Its financial history remains.") });
+      Alert.alert("Group actions", undefined, [...buttons, { text: "Cancel", style: "cancel" }]);
+    } catch (cause) {
+      if (reviewStore.getActor() === actorId && navigation.isFocused()) Alert.alert("Group actions unavailable", cause instanceof Error ? cause.message : "Open the menu to retry.");
+    } finally { menuBusy.current = false; }
+  }, [actorId, fetchData, groupId, navigation]);
+
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: group?.name ?? "Group Details", headerRight: () => group ? <TouchableOpacity style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Group actions" onPress={openMenu}>
+      <Ionicons name="ellipsis-horizontal" size={24} color={themeColors.primary} />
+    </TouchableOpacity> : null });
+  }, [navigation, group, openMenu, styles.iconButton, themeColors.primary]);
+
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
@@ -159,6 +191,23 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
       return () => latest.invalidate();
     }, [fetchData, latest]),
   );
+
+  useFocusEffect(useCallback(() => {
+    if (activeTab !== "debts" || !authorized) return;
+    let current = true;
+    retryDebts.current = () => {
+      setDebtState("loading");
+      void Promise.all([getDebts(groupId, actorId), getPaymentReports("incoming", actorId), getPaymentReports("outgoing", actorId)])
+        .then(([open, incoming, outgoing]) => {
+          if (!current) return;
+          setDebts(open);
+          setReports([...incoming, ...outgoing]);
+          setDebtState("ready");
+        }).catch(() => { if (current) setDebtState("error"); });
+    };
+    retryDebts.current();
+    return () => { current = false; retryDebts.current = () => {}; };
+  }, [activeTab, actorId, authorized, groupId]));
 
   if (loading) {
     return (
@@ -230,6 +279,7 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
             <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/otherTab/paymentReports")}>
               <Text style={styles.retryText}>All payment reports</Text>
             </TouchableOpacity>
+            {debtState === "loading" ? <ActivityIndicator color={themeColors.primary} /> : debtState === "error" ? <AccessiblePressable label="Debt data unavailable. Retry" variant="secondary" onPress={() => retryDebts.current()} /> : <>
             <Text style={styles.tabText}>
               {pendingCents > 0
                 ? `$${formatCents(pendingCents)} reported in this group, awaiting confirmation.`
@@ -260,6 +310,7 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
                 </TouchableOpacity>
               );
             })}
+            </>}
           </ScrollView>
         )}
       </View>
