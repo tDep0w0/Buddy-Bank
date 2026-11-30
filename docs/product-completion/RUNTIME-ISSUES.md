@@ -1,5 +1,7 @@
 # Runtime issues
 
+Final Phase 11: the `default:pig` Create Group crash came from passing a bundled avatar identifier to a native URI loader. Shared resolution and on-error fallback are implemented; interactive sign-off is pending. See [final report](PHASE-11-FINAL-REPORT.md).
+
 Statuses: IMPLEMENTED, TESTED, VERIFIED, BLOCKED.
 
 ## Issue 1 — `GET /v1/models 404`

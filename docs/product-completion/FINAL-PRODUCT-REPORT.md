@@ -1,5 +1,7 @@
 # Product report — local foundations complete, not release acceptance
 
+The [final Phase 11 checkpoint](PHASE-11-FINAL-REPORT.md) documents the avatar fix, validation, and remaining merge gate. Phase 12 is not started as part of this checkpoint.
+
 ## 1–3. Status, feature matrix and architecture
 
 Phases 7–10 were merged to `main` by PR #4. Phase 11 (G01–G06, H01–H18) is locally **IMPLEMENTED / TESTED** on `feat/phase11-ux-dashboard-clean`, branched from `main` `eb4de0dd43ed6a991d6111925171684d992d6015`; it is in draft PR #6, not VERIFIED and not merged. [Feature tracker](FEATURE-TRACKER.md) is the per-ID matrix; [architecture decisions](ARCHITECTURE-DECISIONS.md) separate accepted boundaries from future proposals.

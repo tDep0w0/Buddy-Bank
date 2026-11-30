@@ -1,5 +1,7 @@
 # Progress and handoff
 
+- Final Phase 11: avatar resolution and Create Group layout fixed and regression-tested; merge awaits the owner's interactive confirmation. See [final report](PHASE-11-FINAL-REPORT.md).
+
 - Phase 11.5: frontend-only Modern Minimal Fintech refinement on draft PR #6. See the [delivery report](PHASE-11.5-UI-UX-REPORT.md) and [owner walkthrough](VISUAL-QA-CHECKLIST.md). Authenticated device sign-off is still open; retained Supabase demo and A/B/C were not modified. Phase 12 and general optimization remain paused.
 
 - 2026-11-28: verified local and remote base `101190b476733f10840dcc8a25dcbba58b2d373f`; created local `feat/product-completion`; recorded baseline and read-only hosted catalog/aggregate evidence. No hosted writes, push or merge.

@@ -1,5 +1,7 @@
 # Feature tracker
 
+Final Phase 11 avatar resolution and Create Group selection: **TESTED**; interactive sign-off is tracked in the [final report](PHASE-11-FINAL-REPORT.md).
+
 Status applies to the full acceptance criteria, not just a subtask. Reciprocal dependencies indicate coordinated integration (e.g. callback and session boundaries); local tests may land independently. `—` means no prerequisite feature or no test evidence yet.
 
 Allowed statuses: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCKED, DEFERRED WITH APPROVAL.

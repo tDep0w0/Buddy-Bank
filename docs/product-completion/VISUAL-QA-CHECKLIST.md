@@ -1,5 +1,7 @@
 # Phase 11.5 owner visual review
 
+**Final Phase 11 merge gate:** In Groups → Create group, find a friend whose existing avatar is `default:pig`. In Light and Dark, verify the available row shows the pig without a red screen, select the friend and check the selected row shows the same avatar and full name, then remove the selection. On a separate test group, submit once with an invited friend and confirm that only the owner joins immediately and the friend sees a pending invite. Do not modify the original demo groups. Confirm the result before merging PR #6.
+
 Start FastAPI and Expo using the README, boot a Simulator and open `exp://127.0.0.1:8081` with `xcrun simctl openurl booted 'exp://127.0.0.1:8081'`. On Xcode 27 open Device Hub and select the running device in the sidebar; on older Xcode open Simulator. If automating, enable the controlling terminal in **System Settings → Privacy & Security → Accessibility**, reopen it, and ensure the display window is visible. Enter the approved development credentials locally; do not paste them into a report or terminal log.
 
 - [x] iPhone 16 Plus: login opened with System appearance switched to light and dark; private captures for both states.

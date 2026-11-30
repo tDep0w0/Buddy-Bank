@@ -1,5 +1,7 @@
 # Phase 11.6 — Sự cố kết nối và Settings
 
+Checkpoint kế tiếp: [bản sửa avatar cuối Phase 11](PHASE-11-FINAL-REPORT.md).
+
 ## VERIFIED — nguyên nhân và phép đo
 
 Tái hiện trên cấu hình thật: Expo trỏ tới `10.0.0.248:8000` khi Mac đang ở `172.31.2.69`. FastAPI lắng nghe `0.0.0.0:8000`. Mac và Simulator không nhận HTTP từ URL cũ trong phép thử 3–4 giây (cả health và GET có bearer); không thể quy độ trễ đó cho handler/database. Cùng Simulator nhận `/health` 200 qua loopback (~2.6 ms) và IP hiện tại (~32 ms); Mac loopback ~0.9 ms. Khi mạng của Mac quay về IP cũ, health trên IP đó lại trả 200. Profile và Groups đọc trực tiếp qua Supabase Auth/PostgREST; Home, Friends và luồng tiền gọi FastAPI nên chỉ các tuyến sau bị kẹt.
