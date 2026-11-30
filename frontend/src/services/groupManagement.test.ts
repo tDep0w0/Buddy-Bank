@@ -1,9 +1,21 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { groupAction, groupPermissions, saveGroupSettings } from "./groupManagement";
+import { createGroup, groupAction, groupPermissions, saveGroupSettings } from "./groupManagement";
 
 const { getAuthHeaders } = vi.hoisted(() => ({ getAuthHeaders: vi.fn() }));
 vi.mock("./api", () => ({ API_URL: "http://api.test/api", getAuthHeaders }));
 afterEach(() => vi.unstubAllGlobals());
+
+it("sends the selected friends only as invitee IDs on creation", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "new-group" }), { status: 201 }));
+  vi.stubGlobal("fetch", fetch);
+  getAuthHeaders.mockResolvedValue({ Authorization: "Bearer test" });
+  await expect(createGroup("owner", "Trip", ["friend-b"])).resolves.toEqual({ id: "new-group" });
+  expect(fetch).toHaveBeenCalledOnce();
+  const [url, init] = fetch.mock.calls[0];
+  expect(url).toBe("http://api.test/api/groups/");
+  expect(init.method).toBe("POST");
+  expect(JSON.parse(init.body)).toEqual({ name: "Trip", invitee_ids: ["friend-b"] });
+});
 
 it("keeps owner and admin authority distinct, including when archived", () => {
   const owner = groupPermissions("owner", false);
