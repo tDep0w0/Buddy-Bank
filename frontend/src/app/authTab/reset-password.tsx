@@ -1,4 +1,4 @@
-import AuthInput from "@/components/authTab/AuthInput";
+import { PasswordInput } from "@/components/authTab/AuthInput";
 import AuthScreen from "@/components/authTab/AuthScreen";
 import type { ThemeColors } from "@/theme/tokens";
 import { useTheme, useThemedStyles } from "@/theme/themeContext";
@@ -40,8 +40,8 @@ export default function ResetPasswordScreen() {
   </AuthScreen>;
   if (!actor) return <AuthScreen><ActivityIndicator color={themeColors.primary} /></AuthScreen>;
   return <AuthScreen><Text style={styles.title}>Choose a new password</Text>
-    <AuthInput name="New password" placeholder="8 or more characters" autoComplete="new-password" secureTextEntry value={password} onChangeText={setPassword} />
-    <AuthInput name="Confirm password" placeholder="Enter the new password again" autoComplete="new-password" secureTextEntry value={confirm} onChangeText={setConfirm} />
+    <PasswordInput name="New password" placeholder="8 or more characters" autoComplete="new-password"  value={password} onChangeText={setPassword} />
+    <PasswordInput name="Confirm password" placeholder="Enter the new password again" autoComplete="new-password"  value={confirm} onChangeText={setConfirm} />
     <TouchableOpacity style={styles.button} disabled={saving} onPress={save}><Text style={styles.buttonText}>{saving ? "Saving..." : "Update password"}</Text></TouchableOpacity>
   </AuthScreen>;
 }

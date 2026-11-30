@@ -6,7 +6,7 @@ import { View, StyleSheet, Image, Alert, ActivityIndicator, Text, TouchableOpaci
 import { router } from "expo-router";
 
 import AuthHeader from "../../components/authTab/AuthHeader";
-import AuthInput from "../../components/authTab/AuthInput";
+import AuthInput, { PasswordInput } from "../../components/authTab/AuthInput";
 import AuthButton from "../../components/authTab/AuthButton";
 import GoogleAuthButton from "../../components/authTab/GoogleAuthButton";
 import AuthFooter from "../../components/authTab/AuthFooter";
@@ -84,13 +84,12 @@ export default function LoginScreen() {
           keyboardType="email-address" autoComplete="email"
           autoCapitalize="none"
         />
-        <AuthInput
+        <PasswordInput
           name="Password"
           placeholder="Enter your password here"
           value={password}
           onChangeText={setPassword}
           autoComplete="current-password"
-          secureTextEntry
         />
       </View>
 

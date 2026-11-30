@@ -51,7 +51,7 @@ export default function AvatarPicker({
         {renderAvatar()}
 
         <View style={styles.cameraButton}>
-          <CameraIcon width={22} height={22} fill={themeColors.text} />
+          <CameraIcon width={22} height={22} fill={themeColors.onPrimary} />
         </View>
       </TouchableOpacity>
 

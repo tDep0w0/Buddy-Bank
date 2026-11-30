@@ -9,7 +9,7 @@ import { getAuthRedirectUrl, signInWithGoogle } from "../../services/auth";
 import { ensureUserProfile } from "../../services/user";
 
 import AuthHeader from "../../components/authTab/AuthHeader";
-import AuthInput from "../../components/authTab/AuthInput";
+import AuthInput, { PasswordInput } from "../../components/authTab/AuthInput";
 import AuthButton from "../../components/authTab/AuthButton";
 import GoogleAuthButton from "../../components/authTab/GoogleAuthButton";
 import AuthFooter from "../../components/authTab/AuthFooter";
@@ -138,19 +138,19 @@ export default function SignupScreen() {
             onChangeText={setEmail}
             keyboardType="email-address"
           />
-          <AuthInput
+          <PasswordInput
             name="Password"
             placeholder="Create a password here"
             value={password}
             onChangeText={setPassword}
-            secureTextEntry
+            autoComplete="new-password"
           />
-          <AuthInput
+          <PasswordInput
             name="Confirm Password"
             placeholder="Confirm your password here"
             value={confirmPassword}
             onChangeText={setConfirmPassword}
-            secureTextEntry
+            autoComplete="new-password"
           />
         </View>
 
