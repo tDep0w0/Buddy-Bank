@@ -1,6 +1,7 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import type { ThemeColors } from "@/theme/tokens";
 import { useTheme, useThemedStyles } from "@/theme/themeContext";
-import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 interface Props {
   name: string;
@@ -24,13 +25,10 @@ export default function FriendRequestRow({
   const { tokens: { colors: themeColors } } = useTheme();
   const styles = useThemedStyles(createStyles);
   const displayName = name.trim() || "Buddy-Bank user";
-  const uri = image_url?.startsWith("https://") ? image_url : null;
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        {uri ? <Image source={{ uri }} style={styles.avatar} /> : (
-          <View style={styles.avatar}><Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text></View>
-        )}
+        <Avatar uri={image_url} name={displayName} size={42} style={styles.avatar} />
         <View style={styles.info}>
           <Text style={styles.name}>{displayName}</Text>
           <Text style={styles.status}>{direction === "incoming" ? "Wants to be friends" : "Friend request sent"}</Text>

@@ -1,6 +1,7 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import type { ThemeColors } from "@/theme/tokens";
 import { useTheme, useThemedStyles } from "@/theme/themeContext";
-import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { memberBalance } from "@/services/financialPresentation";
 
@@ -30,10 +31,7 @@ export default function GroupRow({ group, onPress, }: { group: Group; onPress: (
 
   return (
     <TouchableOpacity accessibilityRole="button" onPress={onPress} style={styles.card}>
-      <Image
-        style={[styles.avatar, { borderRadius: avatarRadius }]}
-        source={group.image_url && /^https?:\/\//.test(group.image_url) ? { uri: group.image_url } : avatarSource}
-      />
+      <Avatar name={group.name} uri={group.image_url} size={40} radius={avatarRadius} style={styles.avatar} fallbackImage={avatarSource} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={2} style={styles.name}>{group.name}</Text>
         {group.archived_at ? <Text style={styles.status}>Archived</Text> : null}

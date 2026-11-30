@@ -1,10 +1,10 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import type { ThemeColors } from "@/theme/tokens";
 import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -146,7 +146,6 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
 
   const person = detail.friend;
   const name = person.realname.trim() || person.username;
-  const uri = person.image_url?.startsWith("https://") ? person.image_url : null;
   let netCents = 0;
   try { netCents = parseStoredMoneyToCents(detail.net); }
   catch { netCents = 0; }
@@ -159,9 +158,7 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={themeColors.primary} />}
     >
       <View style={styles.profile}>
-        {uri ? <Image source={{ uri }} style={styles.avatar} /> : (
-          <View style={styles.avatar}><Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text></View>
-        )}
+        <Avatar uri={person.image_url} name={name} size={64} />
         <View style={styles.profileInfo}>
           <Text style={styles.title}>{name}</Text>
           <Text style={styles.muted}>@{person.username}</Text>

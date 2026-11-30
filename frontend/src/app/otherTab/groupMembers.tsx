@@ -1,6 +1,7 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Image, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Action, confirmAction, createGroupStyles } from "@/components/appTab/groupManagement/Controls";
 import SettingsEditor from "@/components/appTab/groupManagement/SettingsEditor";
@@ -99,8 +100,7 @@ function GroupMembers({ actor, id, startEditing }: { actor: string; id: string; 
         const canChange = p.assign && member.active && member.id !== actor && member.role !== "owner";
         return <View key={member.id} style={styles.card}>
           <View style={styles.row}>
-            <Image accessibilityLabel={`${name} avatar`} style={styles.avatar} source={member.image_url && /^https?:\/\//.test(member.image_url)
-              ? { uri: member.image_url } : require("../../../assets/images/default_ava.jpg")} />
+            <Avatar uri={member.image_url} name={name} size={40} />
             <View><Text style={styles.title}>{name}{member.id === actor ? " (you)" : ""}</Text>
               <Text style={styles.text}>{member.role.toUpperCase()} · {member.active ? "Active" : "Inactive"} · Balance USD {member.balance}</Text></View>
           </View>

@@ -1,7 +1,8 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import type { ThemeColors } from "@/theme/tokens";
 import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
-import { View, Image, TouchableOpacity, StyleSheet, Text } from "react-native";
+import { View, TouchableOpacity, StyleSheet, Text } from "react-native";
 import CameraIcon from '../../../assets/images/camera.svg';
 import ImagePickerModal from "./PhotoPickerModal";
 
@@ -19,7 +20,7 @@ export default function GroupPhotoPicker({ avatarUrl, onChangeAvatar }: GroupPho
     <View style={styles.container}>
       <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.touchable}>
         {avatarUrl ? (
-          <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+          <Avatar uri={avatarUrl} size={100} radius={12} allowLocal fallbackIcon="image-outline" />
         ) : (
           <View style={styles.placeholder}>
             <CameraIcon width={32} height={32} fill={themeColors.muted} />
@@ -33,6 +34,7 @@ export default function GroupPhotoPicker({ avatarUrl, onChangeAvatar }: GroupPho
         onClose={() => setModalVisible(false)}
         onPick={(value) => {
           onChangeAvatar(value.type === "photo" ? value.uri : `default:${value.key}`);
+          setModalVisible(false);
         }}
       />
     </View>

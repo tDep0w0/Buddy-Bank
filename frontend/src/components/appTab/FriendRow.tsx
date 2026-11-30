@@ -1,7 +1,8 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import type { ThemeColors } from "@/theme/tokens";
 import { useThemedStyles } from "@/theme/themeContext";
 import { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { FriendFinancialSummary } from "@/services/friend";
 
 type Amounts = Pick<FriendFinancialSummary, "you_owe" | "owed_to_you">;
@@ -21,10 +22,9 @@ export default function FriendRow({ friend, onPress }: { friend: FriendFinancial
   const styles = useThemedStyles(createStyles);
   const [expanded, setExpanded] = useState(false);
   const name = friend.realname.trim() || friend.username;
-  const uri = friend.image_url?.startsWith("https://") ? friend.image_url : null;
   return <View style={styles.card}>
     <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s details`} onPress={onPress} style={styles.row}>
-      {uri ? <Image source={{ uri }} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text></View>}
+      <Avatar uri={friend.image_url} name={name} size={44} />
       <View style={styles.info}><Text style={styles.name}>{name}</Text><BalanceLines {...friend} /></View>
       <Text style={styles.receivable}>Details</Text>
     </Pressable>

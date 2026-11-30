@@ -1,5 +1,6 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import Screen from "@/components/common/Screen";
@@ -171,7 +172,7 @@ function HomeView({ actor }: { actor: string }) {
             const image = summary?.groups.find((g) => g.id === group.id)?.image_url;
             return <Pressable key={group.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/otherTab/groupDetail", params: { id: group.id } })}
               style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.selected : c.surface }]}>
-              {image && /^https?:\/\//.test(image) ? <Image source={{ uri: image }} style={styles.avatar} /> : <View style={[styles.avatar, { backgroundColor: c.secondary }]}><Ionicons name={group.direct ? "person-outline" : "people-outline"} size={18} color={c.primary} /></View>}
+              <Avatar uri={image} name={group.name} size={36} radius={10} fallbackIcon={group.direct ? "person-outline" : "people-outline"} />
               <View style={styles.main}>
                 <Text style={title} numberOfLines={2}>{group.name}</Text>
                 {group.direct && <Text style={caption}>Direct expenses</Text>}

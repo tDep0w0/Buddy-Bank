@@ -1,7 +1,8 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import { useThemedStyles } from "@/theme/themeContext";
 import { useState } from "react";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
-import { Image, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import GroupNameInput from "@/components/appTab/GroupNameInput";
 import { saveGroupSettings, type GroupManagement } from "@/services/groupManagement";
@@ -51,7 +52,7 @@ export default function SettingsEditor({ group, actor, onClose, onSaved }: {
   return <View style={styles.card}>
     <Text style={styles.title}>Group settings</Text>
     <GroupNameInput value={name} onChange={(value) => { if (!busy) setName(value); }} />
-    {preview ? <Image source={{ uri: preview }} accessibilityLabel="Group image" style={styles.avatar} /> : <Text style={styles.text}>No group image</Text>}
+    {preview ? <Avatar uri={preview} size={64} radius={12} allowLocal={!!localUri} fallbackIcon="image-outline" /> : <Text style={styles.text}>No group image</Text>}
     <Text style={styles.text}>Group images are public. Do not use a receipt or sensitive photo.</Text>
     <View style={styles.row}>
       <Action label="Choose photo" disabled={busy} onPress={() => void pickPhoto()} />

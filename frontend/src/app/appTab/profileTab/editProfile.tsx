@@ -7,7 +7,7 @@ import { supabase } from "../../../services/supabase";
 import { getUserProfile, updateUserProfile, uploadAvatar } from "../../../services/user";
 import AvatarPicker from "../../../components/appTab/AvatarPhotoPicker";
 import { AvatarValue } from "../../../types/avatar";
-import { DefaultAvatarKey } from "../../../../assets/images/Generic_Profile_Avatar";
+import { resolveAvatarSource } from "@/services/avatarSource";
 
 export default function EditProfileScreen() {
   const { tokens: { colors: themeColors } } = useTheme();
@@ -17,6 +17,7 @@ export default function EditProfileScreen() {
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [avatar, setAvatar] = useState<AvatarValue | null>(null);
+  const [avatarChanged, setAvatarChanged] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -30,9 +31,8 @@ export default function EditProfileScreen() {
         const profile = await getUserProfile(id);
         if (!alive) return;
         setUid(id); setName(profile.realname ?? ""); setUsername(profile.username ?? "");
-        const savedAvatar = profile.image_url?.startsWith("default:") ? profile.image_url.slice(8) : "";
-        const defaultKeys: DefaultAvatarKey[] = ["panda", "cat", "cat2", "bird", "bird2", "bug", "bull", "cow", "crocodile", "octopus", "pig", "whale"];
-        setAvatar(defaultKeys.includes(savedAvatar as DefaultAvatarKey) ? { type: "default", key: savedAvatar as DefaultAvatarKey } : profile.image_url && !profile.image_url.startsWith("default:") ? { type: "photo", uri: profile.image_url } : null);
+        const source = resolveAvatarSource(profile.image_url);
+        setAvatar(source.kind === "bundled" ? { type: "default", key: source.key } : source.kind === "uri" ? { type: "photo", uri: source.uri } : null);
       } catch (error) { Alert.alert("Profile unavailable", error instanceof Error ? error.message : "Please retry."); }
       finally { if (alive) setLoading(false); }
     })();
@@ -50,7 +50,8 @@ export default function EditProfileScreen() {
       let imageUrl: string | null = null;
       if (avatar?.type === "default") imageUrl = `default:${avatar.key}`;
       if (avatar?.type === "photo") imageUrl = /^https?:/i.test(avatar.uri) ? avatar.uri : await uploadAvatar(uid, avatar.uri);
-      await updateUserProfile(uid, { realname: cleanName, username: cleanUsername, image_url: imageUrl });
+      await updateUserProfile(uid, { realname: cleanName, username: cleanUsername, ...(avatarChanged ? { image_url: imageUrl } : {}) });
+      setAvatarChanged(false);
       const refreshed = await getUserProfile(uid);
       setName(refreshed.realname ?? ""); setUsername(refreshed.username ?? "");
       Alert.alert("Saved", "Your profile has been updated.");
@@ -59,7 +60,7 @@ export default function EditProfileScreen() {
   };
   if (loading) return <View style={styles.center}><ActivityIndicator color={themeColors.primary} /></View>;
   return <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
-    <AvatarPicker avatar={avatar} onChangeAvatar={setAvatar} />
+    <AvatarPicker avatar={avatar} onChangeAvatar={(value) => { setAvatar(value); setAvatarChanged(true); }} />
     <Text style={styles.label}>Display name</Text><TextInput style={styles.input} accessibilityLabel="Display name" value={name} onChangeText={setName} maxLength={80} />
     <Text style={styles.label}>Username</Text><TextInput style={styles.input} accessibilityLabel="Username" value={username} onChangeText={setUsername} autoCapitalize="none" maxLength={24} />
     <TouchableOpacity style={styles.button} onPress={save} disabled={saving}><Text style={styles.buttonText}>{saving ? "Saving..." : "Save profile"}</Text></TouchableOpacity>

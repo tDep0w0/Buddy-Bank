@@ -1,6 +1,7 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
 import type { ThemeColors } from "@/theme/tokens";
 import { useTheme, useThemedStyles } from "@/theme/themeContext";
-import { View, Text, StyleSheet, Image, TouchableOpacity, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 interface Props {
@@ -33,15 +34,11 @@ export default function DebtDetailElement({
   const colorAmount = type === 'owe'
     ? themeColors.danger
     : themeColors.primary;
-  const avatarUrl = type === "owe" ? debtorImageUrl : creditorImageUrl;
 
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Image
-          source={avatarUrl ? { uri: avatarUrl } : require("../../../assets/images/default_ava.jpg")}
-          style={styles.avatar}
-        />
+        <Avatar uri={type === "owe" ? creditorImageUrl : debtorImageUrl} name={type === "owe" ? creditor : debtor} size={60} style={styles.avatar} />
 
         <View>
           <Text style={styles.textLine}>
