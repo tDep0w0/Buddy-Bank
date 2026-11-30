@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -12,7 +14,6 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import ActivityList from "@/components/appTab/activity/ActivityList";
 import PaymentReportRow from "@/components/appTab/payments/PaymentReportRow";
-import { Colors } from "@/constants/colors";
 import type { ActivityRead } from "@/services/activity";
 import {
   cancelPaymentReport,
@@ -34,14 +35,18 @@ import { formatCents, parseStoredMoneyToCents } from "@/services/money";
 import { reviewStore, useReviewActor } from "@/services/reviewStore";
 
 export default function PaymentReportsScreen() {
+  const styles = useThemedStyles(createStyles);
   const actor = useReviewActor();
   if (!actor) return <View style={styles.centered}><Text style={styles.error}>Sign in to view payment reports.</Text></View>;
   return <Reports key={actor} actor={actor} />;
 }
 
 function Reports({ actor }: { actor: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [direction, setDirection] = useState<"incoming" | "outgoing">("incoming");
-  const [reports, setReports] = useState<PaymentReportItem[]>([]);
+  const [allReports, setAllReports] = useState<{ incoming: PaymentReportItem[]; outgoing: PaymentReportItem[] }>({ incoming: [], outgoing: [] });
+  const reports = allReports[direction];
   const [history, setHistory] = useState<SettlementRecord[]>([]);
   const [activity, setActivity] = useState<ActivityRead[]>([]);
   const [activityError, setActivityError] = useState("");
@@ -73,21 +78,19 @@ function Reports({ actor }: { actor: string }) {
         catch { return [] as SettlementRecord[]; }
       }));
       if (!current() || reviewStore.getActor() !== actor) return;
-      setReports(direction === "incoming" ? incoming : outgoing);
       setHistory(histories.flat()
         .filter((record) => ["confirmed", "applied_legacy", "reversed", "disputed"].includes(record.status))
         .map((record) => ({ ...record, group_name: groupNames.get(record.group_id) ?? record.group_id })));
       setActivity(events);
       // Keep both directions available when the tab changes without a refetch.
-      allReports.current = { incoming, outgoing };
+      setAllReports({ incoming, outgoing });
     } catch (cause) {
       if (current()) setError(cause instanceof Error ? cause.message : "Unable to load payment reports.");
     } finally {
       if (current()) { setLoading(false); setRefreshing(false); }
     }
-  }, [actor, direction, latest]);
+  }, [actor, latest]);
 
-  const allReports = useRef<{ incoming: PaymentReportItem[]; outgoing: PaymentReportItem[] }>({ incoming: [], outgoing: [] });
   useFocusEffect(useCallback(() => {
     void load();
     return () => latest.invalidate();
@@ -95,7 +98,6 @@ function Reports({ actor }: { actor: string }) {
 
   const changeDirection = (next: "incoming" | "outgoing") => {
     setDirection(next);
-    setReports(allReports.current[next]);
   };
 
   const resolve = async (report: PaymentReportItem, action: "confirm" | "dispute" | "cancel") => {
@@ -123,13 +125,13 @@ function Reports({ actor }: { actor: string }) {
     }
   };
 
-  if (loading) return <View style={styles.centered}><ActivityIndicator color={Colors.primary} size="large" /></View>;
+  if (loading) return <View style={styles.centered}><ActivityIndicator color={themeColors.primary} size="large" /></View>;
 
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={themeColors.primary} />}
     >
       <Text style={styles.title}>Payment reports</Text>
       <Text style={styles.note}>Buddy-Bank records offline payments; it does not transfer money. Pending reports never change balances.</Text>
@@ -192,23 +194,23 @@ function Reports({ actor }: { actor: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: themeColors.background },
   content: { padding: 16, paddingBottom: 36 },
-  centered: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: Colors.background, padding: 24 },
-  title: { color: "white", fontSize: 22, fontWeight: "700" },
-  note: { color: Colors.textGray, fontSize: 13, lineHeight: 18, marginTop: 6 },
-  tabs: { flexDirection: "row", backgroundColor: Colors.surface, borderRadius: 10, marginVertical: 14 },
+  centered: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: themeColors.background, padding: 24 },
+  title: { color: themeColors.text, fontSize: 22, fontWeight: "700" },
+  note: { color: themeColors.muted, fontSize: 13, lineHeight: 18, marginTop: 6 },
+  tabs: { flexDirection: "row", backgroundColor: themeColors.surface, borderRadius: 10, marginVertical: 14 },
   tab: { flex: 1, paddingVertical: 12, alignItems: "center", borderRadius: 10, margin: 5 },
-  activeTab: { backgroundColor: Colors.primary },
-  tabText: { color: Colors.textGray, fontWeight: "600" },
-  activeTabText: { color: Colors.background, fontWeight: "700" },
-  error: { color: Colors.red, paddingVertical: 8 },
-  action: { color: Colors.primary, fontWeight: "700", paddingVertical: 8 },
-  empty: { color: Colors.textGray, paddingVertical: 12 },
-  sectionTitle: { color: "white", fontSize: 18, fontWeight: "700", marginTop: 22, marginBottom: 10 },
-  historyRow: { backgroundColor: Colors.surface, borderRadius: 12, padding: 14, marginBottom: 8, flexDirection: "row", justifyContent: "space-between", gap: 12 },
+  activeTab: { backgroundColor: themeColors.primary },
+  tabText: { color: themeColors.muted, fontWeight: "600" },
+  activeTabText: { color: themeColors.onPrimary, fontWeight: "700" },
+  error: { color: themeColors.danger, paddingVertical: 8 },
+  action: { color: themeColors.primary, fontWeight: "700", paddingVertical: 8 },
+  empty: { color: themeColors.muted, paddingVertical: 12 },
+  sectionTitle: { color: themeColors.text, fontSize: 18, fontWeight: "700", marginTop: 22, marginBottom: 10 },
+  historyRow: { backgroundColor: themeColors.surface, borderRadius: 12, padding: 14, marginBottom: 8, flexDirection: "row", justifyContent: "space-between", gap: 12 },
   historyText: { flex: 1 },
-  historyGroup: { color: "white", fontWeight: "600" },
-  amount: { color: Colors.primary, fontWeight: "700" },
+  historyGroup: { color: themeColors.text, fontWeight: "600" },
+  amount: { color: themeColors.primary, fontWeight: "700" },
 });

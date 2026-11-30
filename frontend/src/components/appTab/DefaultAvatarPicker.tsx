@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from "react";
 import { View, TouchableOpacity, StyleSheet } from "react-native";
 import {DEFAULT_AVATARS,DefaultAvatarKey,} from "../../../assets/images/Generic_Profile_Avatar";
-import { Colors } from "@/constants/colors";
 
 interface Props {
   selectedKey?: DefaultAvatarKey | null;
@@ -12,6 +13,7 @@ export default function DefaultAvatarPicker({
   selectedKey,
   onSelect,
 }: Props) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.grid}>
       {Object.entries(DEFAULT_AVATARS).map(([key, Svg]) => {
@@ -35,7 +37,7 @@ export default function DefaultAvatarPicker({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -46,14 +48,14 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 2,
     borderColor: "transparent",
   },
   selectedItem: {
-    borderColor: Colors.primary,
-    backgroundColor: "rgba(255,255,255,0.05)",
+    borderColor: themeColors.primary,
+    backgroundColor: themeColors.secondary,
   },
 });

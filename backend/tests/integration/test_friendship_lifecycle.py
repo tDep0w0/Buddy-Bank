@@ -1,9 +1,9 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from tests.integration.conftest import make_friend_client
-from tests.integration.test_postgres_concurrency import A, B, C, _setup_post_migration
+from tests.integration.test_postgres_concurrency import A, B, C, GROUP, _setup_post_migration
 
 pytestmark = [pytest.mark.postgres_integration, pytest.mark.asyncio]
 
@@ -75,6 +75,21 @@ async def test_direct_context_requires_friendship_is_canonical_and_two_person(pg
         assert first.json()["id"] == second.json()["id"]
         assert first.json()["created"] is True
         assert second.json()["created"] is False
+
+        detail = await alice.get(f"/api/friends/{B}/detail")
+        assert detail.status_code == 200
+        assert first.json()["id"] in {g["id"] for g in detail.json()["groups"]}
+        for group_id in (GROUP, UUID(first.json()["id"])):
+            await pg.execute("""
+                insert into public.financial_activity
+                  (group_id, event_type, actor_id, subject_type, subject_id, occurred_on, dedupe_key)
+                values ($1, 'expense_created', $2, 'expense', gen_random_uuid(), '2026-01-03', gen_random_uuid()::text)
+                """, group_id, A)
+        activity = await alice.get(f"/api/friends/{B}/activity")
+        assert activity.status_code == 200
+        assert {r["group_id"] for r in activity.json()} == {str(GROUP), first.json()["id"]}
+        assert {r["occurred_on"] for r in activity.json()} == {"2026-01-03"}
+        assert len((await alice.get(f"/api/friends/{B}/activity?limit=1")).json()) == 1
 
         gid = first.json()["id"]
         row = await pg.fetchrow('select direct_pair_low, direct_pair_high from public."group" where id = $1', gid)

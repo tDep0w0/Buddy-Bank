@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '@/constants/colors';
 import { Avatar } from '../common/Avatar';
 
 export type Participant = {
@@ -21,9 +22,11 @@ type SplitRowProps = {
 };
 
 const SplitRow: React.FC<SplitRowProps> = ({ item, onToggle, onChangeAmount, editableAmount, selectionEnabled }) => {
-  const rowBg = Colors.surface;
-  const rowBorder = Colors.border;
-  const pillBg = 'rgba(255,255,255,0.05)';
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const rowBg = themeColors.surface;
+  const rowBorder = themeColors.border;
+  const pillBg = themeColors.secondary;
 
 
   return (
@@ -32,7 +35,7 @@ const SplitRow: React.FC<SplitRowProps> = ({ item, onToggle, onChangeAmount, edi
         <Ionicons
           name={item.included ? 'radio-button-on' : 'radio-button-off'}
           size={24}
-          color={item.included ? Colors.primary : Colors.textGray}
+          color={item.included ? themeColors.primary : themeColors.muted}
         />
       </Pressable>
 
@@ -70,6 +73,7 @@ type Props = {
 };
 
 export const SplitBreakdown: React.FC<Props> = ({ participants, onToggle, onChangeAmount, editableAmount = true, selectionEnabled = true }) => {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={{ gap: 12 }}>
       <Text style={styles.title}>Split Breakdown</Text>
@@ -80,9 +84,9 @@ export const SplitBreakdown: React.FC<Props> = ({ participants, onToggle, onChan
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   title: {
-    color: 'white',
+    color: themeColors.text,
     fontSize: 18,
     fontWeight: '700',
     marginBottom: 2,
@@ -96,13 +100,13 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     gap: 12,
   },
-  radioWrap: { 
-    padding: 4 
+  radioWrap: {
+    padding: 4
   },
-  name: { 
-    color: 'white', 
-    fontSize: 16, 
-    fontWeight: '600' 
+  name: {
+    color: themeColors.text,
+    fontSize: 16,
+    fontWeight: '600'
   },
   amountBox: {
     flexDirection: 'row',
@@ -113,13 +117,13 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   currency: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     marginRight: 6,
     fontWeight: '700',
   },
   amountInput: {
     minWidth: 70,
-    color: 'white',
+    color: themeColors.text,
     fontWeight: '700',
     textAlign: 'right',
   },

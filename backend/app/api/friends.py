@@ -20,7 +20,7 @@ from app.schemas.phase10 import (
 )
 from app.services import direct_group, friendship
 from app.services.finance import friend_detail, friend_summaries, financial_summary
-from app.services.financial_activity import list_activity
+from app.services.financial_activity import list_shared_group_activity
 
 router = APIRouter(tags=["friends"])
 
@@ -139,11 +139,8 @@ async def get_friend_activity(
     db: AsyncSession = Depends(get_db),
 ) -> list[ActivityRead]:
     detail = await friend_detail(db, actor.id, friend_id)
-    events: list[dict[str, object]] = []
-    for group in detail.groups:
-        events.extend(await list_activity(db, group.id, limit=limit))
-    events.sort(key=lambda row: (str(row["created_at"]), str(row["id"])), reverse=True)
-    return [ActivityRead(**row) for row in events[: max(1, min(limit, 100))]]
+    events = await list_shared_group_activity(db, [group.id for group in detail.groups], limit=limit)
+    return [ActivityRead(**row) for row in events]
 
 
 @router.post("/{friend_id}/direct-context", response_model=DirectContextRead)

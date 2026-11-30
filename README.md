@@ -6,11 +6,11 @@
 
 - Frontend targets **Expo SDK 54 / React Native 0.81.5**. CI pins Node `22.23.5` / npm `10.9.9` and uses `npm ci`.
 - Expense CRUD, receipt scanning, user search, signup/login/profile, friendship lifecycle, direct expenses, payment reports with recipient confirmation, corrections and financial activity are wired to authorized backend APIs.
-- Phases 0–6 are integrated into `main`; Phases 7–10 are being completed on `feat/product-completion`. See the [tracker](docs/product-completion/FEATURE-TRACKER.md) and [Phase 10 report](docs/product-completion/PHASE-10-REPORT.md).
+- Phases 0–10 are integrated into `main`. Phase 11 (G01–G06/H01–H18) is locally implemented and tested on `feat/phase11-ux-dashboard-clean` as draft [PR #6](https://github.com/tDep0w0/Buddy-Bank/pull/6), still unmerged. See the [tracker](docs/product-completion/FEATURE-TRACKER.md) and [Phase 11 report](docs/product-completion/PHASE-11-REPORT.md).
 - SQL migrations `001`–`007` and `009`–`018` are prepared and rehearsed on disposable PostgreSQL, but **none has been applied to live Supabase**. See [`supabase/sql/README.md`](supabase/sql/README.md). Hosted financial flows require that approved migration window first.
 - `POST /api/groups/{id}/settlements` is retired (`410 Gone`); new offline payments must use `POST /payment-reports` followed by recipient confirmation. Buddy-Bank records offline payments and never transfers money.
 - Public deployment, app-store publishing and account/group deletion remain deferred.
-- Full Xcode 27.2 is installed and selected. Expo SDK 54 needs the local Xcode 27/DeviceHub shim (see below) before iOS Simulator launch.
+- Xcode 27.2 is installed and `xcode-select -p` points at `/Applications/Xcode.app/Contents/Developer`. Expo SDK 54 still expects the old `Simulator.app` name, so `--ios` auto-open needs the optional shim below. The recommended manual `simctl` launch does not.
 
 ## Features
 
@@ -125,22 +125,61 @@ Scan the QR code with Expo Go on the same Wi-Fi. Press `i` for iOS Simulator
 current dependency set; a native development build is only needed if custom
 native code is added later.
 
-#### iOS Simulator (Xcode 27)
+#### iOS Simulator — reliable manual launch (recommended)
 
-Xcode 27 replaces `Simulator.app` with `DeviceHub.app`, but Expo SDK 54 still
-looks for an app named `Simulator`. After `npm ci`, patch the local CLI copy from
-the repository root:
+Do **not** use `npx expo start --ios` on this Mac. That flag makes Expo CLI
+find and auto-open an app named `Simulator`; with Xcode 27's `DeviceHub.app` it
+fails with `CommandError: Can't determine id of Simulator app ...`. Start Metro
+without `--ios`, then open the bundle with `simctl` yourself.
+
+From the repository root, use the CI-pinned Node and clear any stale server/cache:
 
 ```bash
-./scripts/patch-expo-xcode27.sh   # idempotent; patches frontend/node_modules only
+export PATH="$HOME/.nvm/versions/node/v22.23.5/bin:$PATH"
+node -v                                      # must print v22.23.5
+
+# Only if port 8081 is already held by an old Expo process:
+lsof -nP -iTCP:8081 -sTCP:LISTEN
+kill <PID>                                   # replace <PID> with the listed PID
+
 cd frontend
-EXPO_OFFLINE=1 npx expo start --ios --port 8081
+EXPO_NO_DOTENV=1 EXPO_OFFLINE=1 \
+EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 \
+EXPO_PUBLIC_SUPABASE_KEY=non-secret-placeholder \
+EXPO_PUBLIC_API_URL=http://127.0.0.1:8000/api \
+npx expo start --localhost --port 8081 -c
 ```
 
-`EXPO_OFFLINE=1` skips the Expo Go 54.0.7 upgrade prompt; installed Expo Go
-54.0.6 works with this SDK. Omit it in an interactive terminal if you want to
-install the recommended Expo Go build. Re-run the shim after every `npm ci`,
-because it only changes `frontend/node_modules`.
+- `-c` clears Metro's cache; use it after switching branches or when you see
+  `Unable to resolve ...` / SHA-1 errors for files that clearly exist.
+- `EXPO_NO_DOTENV=1` and the dummy loopback values keep the local demo away from
+  hosted Supabase. `EXPO_OFFLINE=1` skips the Expo Go upgrade prompt.
+- If Metro offers `8082` because `8081` is busy, either reuse the existing server
+  or open `exp://127.0.0.1:8082` below instead.
+
+In a second terminal, with a simulator already booted:
+
+```bash
+xcrun simctl list devices booted             # confirm a booted device
+xcrun simctl terminate booted host.exp.Exponent 2>/dev/null || true
+xcrun simctl openurl booted 'exp://127.0.0.1:8081'
+```
+
+If no simulator is booted, open one first with `open -a Simulator` (or
+`open -a DeviceHub` on Xcode 27), then re-run the `simctl` commands.
+
+A clean run ends with `iOS Bundled ... ms ... (1543 modules)` and no Metro
+warnings/errors. OCR of the simulator shows the Home header, the
+Home/Groups/Friends/Profile tab bar, `Loading overview…` and `Refresh Home`.
+No authenticated data is exercised because the dummy backend has no live API.
+
+Optional shim — only if you deliberately want `expo start --ios` auto-open to
+work on Xcode 27. It patches `frontend/node_modules` and must be re-run after
+every `npm ci`:
+
+```bash
+./scripts/patch-expo-xcode27.sh               # from the repository root; idempotent
+```
 
 Optional checks before a demo:
 
@@ -205,3 +244,26 @@ CI runs both jobs with a disposable `postgres:16-alpine` service and no Supabase
 - Xcode 27 requires the local Expo CLI shim; re-run it after every `npm ci`.
 - `npm audit` still reports advisories that require major SDK upgrades; none was applied.
 - No public deployment, store publishing or live financial writes are performed by this repository's CI.
+
+## Runtime and development reset status (2026-11-28)
+
+- The hosted development project targets the same Supabase ref from backend and frontend, but it still has the old 9-table schema. Current backend endpoints therefore return HTTP 500 for most authenticated reads; see `docs/product-completion/PERFORMANCE-AUDIT.md`.
+- The authorized clean reset is **BLOCKED**: five Auth accounts beyond aliases A/B/C were found and their ownership cannot be verified. No Auth user, financial row, Storage object, or schema object was deleted.
+- The `receipts` Storage bucket is currently public and needs owner review during the reset window.
+- Repeated `GET /v1/models 404` requests are from an unrelated OpenAI-compatible client probing port 8000; Buddy-Bank has no such endpoint and did not call it.
+- For iOS Simulator on the same Mac use `./scripts/update-dev-api-url.sh --simulator` (loopback), then stop and restart Metro with `expo start --localhost --port 8081 -c`. For a physical device use `--lan` and start Metro on the LAN.
+- Network failures now produce an actionable error and sanitized development diagnostics; see `docs/product-completion/RUNTIME-ISSUES.md`.
+
+### Hosted reset follow-up
+
+The development project was rebuilt; the old-schema warning above is historical. A/B/C and a small synthetic demo are available. See [hosted verification and limits](docs/product-completion/AUTHENTICATED-E2E-REPORT.md).
+
+Run the backend in one terminal and Expo in another from the repository root:
+
+```sh
+(cd backend && venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000)
+./scripts/update-dev-api-url.sh --simulator
+(cd frontend && npm exec -- expo start --localhost --port 8081 -c)
+```
+
+With an iPhone Simulator booted, open Expo Go with `xcrun simctl openurl booted 'exp://127.0.0.1:8081'`. Use the approved local test credentials, never committed. For a physical iPhone use the same reachable LAN for backend and Metro; physical device behavior was not verified here.

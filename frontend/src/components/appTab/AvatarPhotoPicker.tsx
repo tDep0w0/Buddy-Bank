@@ -1,10 +1,11 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
-import { View, TouchableOpacity, StyleSheet, Image } from "react-native";
-import { Colors } from "@/constants/colors";
+import { View, TouchableOpacity, StyleSheet } from "react-native";
 import CameraIcon from "../../../assets/images/camera.svg";
 import ImagePickerModal from "./PhotoPickerModal";
 import { AvatarValue } from "@/types/avatar";
-import { DEFAULT_AVATARS } from "../../../assets/images/Generic_Profile_Avatar";
 
 interface AvatarPickerProps {
   avatar: AvatarValue | null;
@@ -15,40 +16,18 @@ export default function AvatarPicker({
   avatar,
   onChangeAvatar,
 }: AvatarPickerProps) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [modalVisible, setModalVisible] = useState(false);
-  const renderAvatar = () => {
-   
-    if (!avatar) {
-      return <View style={styles.placeholder} />;
-    }
-    if (avatar.type === "photo") {
-      return (
-        <Image
-          source={{ uri: avatar.uri }}
-          style={styles.avatar}
-        />
-      );
-    }
-    const SvgAvatar = DEFAULT_AVATARS[avatar.key];
-
-    if (!SvgAvatar) {
-      return <View style={styles.placeholder} />;
-    }
-
-    return (
-      <View style={styles.avatar}>
-        <SvgAvatar width="100%" height="100%" />
-      </View>
-    );
-  };
+  const uri = avatar?.type === "photo" ? avatar.uri : avatar ? `default:${avatar.key}` : undefined;
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity onPress={() => setModalVisible(true)}>
-        {renderAvatar()}
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Change profile photo" onPress={() => setModalVisible(true)}>
+        <Avatar uri={uri} size={120} style={styles.avatar} allowLocal fallbackIcon="person-outline" />
 
         <View style={styles.cameraButton}>
-          <CameraIcon width={22} height={22} fill="white" />
+          <CameraIcon width={22} height={22} fill={themeColors.onPrimary} />
         </View>
       </TouchableOpacity>
 
@@ -64,7 +43,7 @@ export default function AvatarPicker({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     position: "relative",
     width: 120,
@@ -77,7 +56,7 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: 60,
     borderWidth: 2,
-    borderColor: Colors.primary,
+    borderColor: themeColors.primary,
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
@@ -86,21 +65,21 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
     borderRadius: 60,
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderWidth: 2,
-    borderColor: Colors.primary,
+    borderColor: themeColors.primary,
   },
   cameraButton: {
     position: "absolute",
     bottom: 0,
     right: 0,
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     width: 36,
     height: 36,
     borderRadius: 18,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 2,
-    borderColor: Colors.background,
+    borderColor: themeColors.background,
   },
 });

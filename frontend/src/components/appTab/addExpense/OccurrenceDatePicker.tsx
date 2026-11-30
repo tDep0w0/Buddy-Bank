@@ -1,11 +1,13 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { Colors } from "@/constants/colors";
 import { calendarDate, localCalendarDate } from "@/services/expenseDate";
 
 export default function OccurrenceDatePicker({ value, onChange, disabled, label = "Expense date" }: {
   value: string | null; onChange: (date: string | null) => void; disabled?: boolean; label?: string;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [open, setOpen] = useState(false);
   return <>
     <Pressable accessibilityRole="button" disabled={disabled} onPress={() => setOpen(true)}>
@@ -16,6 +18,8 @@ export default function OccurrenceDatePicker({ value, onChange, disabled, label 
 }
 
 function Calendar({ initial, close, save }: { initial: string | null; close: () => void; save: (date: string | null) => void }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [value, setValue] = useState(initial ?? "");
   const [month, setMonth] = useState((initial ?? localCalendarDate()).slice(0, 7));
   const first = calendarDate(`${month}-01`)!;
@@ -29,7 +33,7 @@ function Calendar({ initial, close, save }: { initial: string | null; close: () 
   return <Modal visible transparent animationType="fade" onRequestClose={close}>
     <View style={styles.overlay}><View style={styles.panel}>
       <Text style={styles.text}>Expense occurrence date</Text>
-      <TextInput accessibilityLabel="Date YYYY-MM-DD" placeholder="YYYY-MM-DD" placeholderTextColor={Colors.textGray}
+      <TextInput accessibilityLabel="Date YYYY-MM-DD" placeholder="YYYY-MM-DD" placeholderTextColor={themeColors.placeholder}
         autoCorrect={false} maxLength={10} style={styles.input} value={value} onChangeText={(day) => {
           setValue(day);
           if (calendarDate(day)) setMonth(day.slice(0, 7));
@@ -59,13 +63,13 @@ function Calendar({ initial, close, save }: { initial: string | null; close: () 
   </Modal>;
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "#000a", justifyContent: "center", padding: 16 },
-  panel: { backgroundColor: Colors.surface, padding: 16, borderRadius: 12, gap: 8 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: themeColors.overlay, justifyContent: "center", padding: 16 },
+  panel: { backgroundColor: themeColors.surface, padding: 16, borderRadius: 12, gap: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   days: { flexDirection: "row", flexWrap: "wrap" },
-  day: { width: "14.28%", minHeight: 36, alignItems: "center", justifyContent: "center", textAlign: "center", color: Colors.textGray },
-  action: { color: Colors.primary, paddingVertical: 12, fontWeight: "700" },
-  text: { color: "white" }, selected: { color: Colors.primary, fontWeight: "800" },
-  input: { color: "white", borderWidth: 1, borderColor: Colors.border, padding: 10 },
+  day: { width: "14.28%", minHeight: 36, alignItems: "center", justifyContent: "center", textAlign: "center", color: themeColors.muted },
+  action: { color: themeColors.primary, paddingVertical: 12, fontWeight: "700" },
+  text: { color: themeColors.text }, selected: { color: themeColors.primary, fontWeight: "800" },
+  input: { color: themeColors.text, borderWidth: 1, borderColor: themeColors.border, padding: 10 },
 });

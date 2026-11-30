@@ -250,7 +250,7 @@ export function isPaymentConflict(error: unknown): error is ApiClientError {
 
 export function isPaymentOutcomeUncertain(error: unknown): boolean {
   if (error instanceof ApiClientError) {
-    return error.status === 408 || error.status >= 500;
+    return error.status === 0 || error.status === 408 || error.status >= 500;
   }
   return true;
 }

@@ -13,7 +13,7 @@ from app.api.expense_guards import require_group_open
 from app.db.deps import get_db
 from app.db.models import Expense, UserGroup
 from app.services.ai_service import analyze_receipt, analyze_receipt_v1
-from app.services.receipt_storage import create_receipt_signed_url, validate_receipt_path
+from app.services.receipt_storage import create_receipt_signed_url, require_receipt_owner, validate_receipt_path
 
 router = APIRouter(tags=["receipts"])
 
@@ -79,12 +79,12 @@ async def get_receipt_signed_url(
         )
     if not attached:
         await require_group_open(db, group_id)
+        await require_receipt_owner(db, validated_path, _current_user.id)
     signed_url = await run_in_threadpool(
         create_receipt_signed_url,
         validated_path,
         group_id,
         SIGNED_URL_TTL_SECONDS,
-        **({"owner_id": _current_user.id} if not attached else {}),
     )
     return {"signedUrl": signed_url, "expiresIn": SIGNED_URL_TTL_SECONDS}
 
@@ -108,12 +108,12 @@ async def get_receipt_analysis(
         raise HTTPException(status_code=422, detail="Only receipt schema version 1 is supported.")
     validated_path = await _authorize(db, _current_user, group_id, path)
     await require_group_open(db, group_id)
+    await require_receipt_owner(db, validated_path, _current_user.id)
     signed_url = await run_in_threadpool(
         create_receipt_signed_url,
         validated_path,
         group_id,
         SIGNED_URL_TTL_SECONDS,
-        _current_user.id,
     )
     if version is not None:
         try:

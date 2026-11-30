@@ -1,6 +1,8 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
-import { View, Image, TouchableOpacity, StyleSheet, Text } from "react-native";
-import { Colors } from "@/constants/colors";
+import { View, TouchableOpacity, StyleSheet, Text } from "react-native";
 import CameraIcon from '../../../assets/images/camera.svg';
 import ImagePickerModal from "./PhotoPickerModal";
 
@@ -10,16 +12,18 @@ interface GroupPhotoPickerProps {
 }
 
 export default function GroupPhotoPicker({ avatarUrl, onChangeAvatar }: GroupPhotoPickerProps) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [modalVisible, setModalVisible] = useState(false);
 
   return (
     <View style={styles.container}>
       <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.touchable}>
         {avatarUrl ? (
-          <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+          <Avatar uri={avatarUrl} size={100} radius={12} allowLocal fallbackIcon="image-outline" />
         ) : (
           <View style={styles.placeholder}>
-            <CameraIcon width={32} height={32} fill={Colors.textGray} />
+            <CameraIcon width={32} height={32} fill={themeColors.muted} />
             <Text style={styles.placeholderText}>Add Photo</Text>
           </View>
         )}
@@ -30,13 +34,14 @@ export default function GroupPhotoPicker({ avatarUrl, onChangeAvatar }: GroupPho
         onClose={() => setModalVisible(false)}
         onPick={(value) => {
           onChangeAvatar(value.type === "photo" ? value.uri : `default:${value.key}`);
+          setModalVisible(false);
         }}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     width: 100,
     height: 100,
@@ -49,21 +54,21 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: Colors.primary,
+    borderColor: themeColors.primary,
   },
   placeholder: {
     flex: 1,
     borderWidth: 2,
     borderStyle: "dashed",
-    borderColor: Colors.textGray,
+    borderColor: themeColors.muted,
     borderRadius: 12,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
   },
   placeholderText: {
     marginTop: 6,
     fontSize: 12,
-    color: Colors.textGray,
+    color: themeColors.muted,
   },
 });

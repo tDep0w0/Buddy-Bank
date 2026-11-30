@@ -1,10 +1,11 @@
+import { useTheme } from "@/theme/themeContext";
 import { supabase } from "@/services/supabase";
 import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
-import { Colors } from "@/constants/colors";
 
 export default function Index() {
+  const { tokens: { colors: themeColors } } = useTheme();
   const [hasSession, setHasSession] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -27,7 +28,7 @@ export default function Index() {
           flex: 1,
           justifyContent: "center",
           alignItems: "center",
-          backgroundColor: Colors.background,
+          backgroundColor: themeColors.background,
         }}
       >
         <ActivityIndicator size="large" />
@@ -36,6 +37,6 @@ export default function Index() {
   }
 
   return (
-    <Redirect href={hasSession ? "/appTab/groupTab" : "/authTab/login"} />
+    <Redirect href={hasSession ? "/appTab/home" : "/authTab/login"} />
   );
 }

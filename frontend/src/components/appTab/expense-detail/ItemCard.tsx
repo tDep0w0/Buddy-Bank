@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Colors } from '@/constants/colors';
 import { router } from 'expo-router';
 import { formatCents } from '@/services/money';
 
@@ -24,6 +25,7 @@ export default function ItemsCard({
   receiptPath?: string | null;
   groupId?: string;
 }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
@@ -65,33 +67,33 @@ export default function ItemsCard({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   card: {
-    backgroundColor: Colors.surface, borderRadius: 16, padding: 14,
-    borderWidth: 1, borderColor: Colors.border, marginBottom: 14,
+    backgroundColor: themeColors.surface, borderRadius: 16, padding: 14,
+    borderWidth: 1, borderColor: themeColors.border, marginBottom: 14,
   },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
-  title: { color: '#fff', fontWeight: '700' },
-  count: { color: Colors.textGray, fontSize: 12 },
+  title: { color: themeColors.text, fontWeight: '700' },
+  count: { color: themeColors.muted, fontSize: 12 },
   row: {
-    backgroundColor: '#11231b', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 12,
-    borderWidth: 1, borderColor: Colors.border, flexDirection: 'row', alignItems: 'center',
+    backgroundColor: themeColors.background, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 12,
+    borderWidth: 1, borderColor: themeColors.border, flexDirection: 'row', alignItems: 'center',
   },
-  rowName: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  rowName: { color: themeColors.text, fontSize: 16, fontWeight: '600' },
   sharedTag: {
     alignSelf: 'flex-start', marginTop: 6, paddingVertical: 2, paddingHorizontal: 8,
-    borderRadius: 8, backgroundColor: '#1e2f26', color: '#9edfb9', fontWeight: '700', fontSize: 12,
+    borderRadius: 8, backgroundColor: themeColors.secondary, color: themeColors.positive, fontWeight: '700', fontSize: 12,
   },
   avas: { flexDirection: 'row', marginHorizontal: 10 },
   ava: { width: 18, height: 18, borderRadius: 9, marginRight: 4 },
-  participant: { color: Colors.textGray, fontSize: 11, marginRight: 4 },
-  price: { color: '#fff', fontWeight: '700' },
-  chev: { color: Colors.textGray, fontSize: 26, marginLeft: 6, marginTop: -4 },
+  participant: { color: themeColors.muted, fontSize: 11, marginRight: 4 },
+  price: { color: themeColors.text, fontWeight: '700' },
+  chev: { color: themeColors.muted, fontSize: 26, marginLeft: 6, marginTop: -4 },
   viewReceipt: {
     marginTop: 12, alignSelf: 'flex-start',
     flexDirection: 'row', alignItems: 'center',
     paddingVertical: 10, paddingHorizontal: 12,
   },
-  receiptIcon: { fontSize: 16, color: '#fff' },
-  viewText: { color: '#8cf7b7', fontWeight: '700', marginLeft: 8 },
+  receiptIcon: { fontSize: 16, color: themeColors.text },
+  viewText: { color: themeColors.positive, fontWeight: '700', marginLeft: 8 },
 });

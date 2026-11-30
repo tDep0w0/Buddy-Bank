@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
 import {Modal,View,TouchableOpacity,Text,StyleSheet,Alert} from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { Colors } from "@/constants/colors";
 import DefaultAvatarPicker from "@/components/appTab/DefaultAvatarPicker";
 import { AvatarValue } from "@/types/avatar";
 
@@ -16,6 +17,8 @@ export default function ImagePickerModal({
   onClose,
   onPick,
 }: ImagePickerModalProps) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [tempAvatar, setTempAvatar] = useState<AvatarValue | null>(null);
 
   const pickFromGallery = async () => {
@@ -85,7 +88,7 @@ export default function ImagePickerModal({
             <Text style={styles.modalText}>Upload from Gallery</Text>
           </TouchableOpacity>
 
-        
+
           <Text style={styles.orText}>OR</Text>
 
           <DefaultAvatarPicker
@@ -96,7 +99,7 @@ export default function ImagePickerModal({
 
           <View style={styles.footer}>
             <TouchableOpacity onPress={onClose}>
-              <Text style={[styles.modalText, { color: Colors.textGray }]}>
+              <Text style={[styles.modalText, { color: themeColors.muted }]}>
                 Cancel
               </Text>
             </TouchableOpacity>
@@ -110,8 +113,8 @@ export default function ImagePickerModal({
                   styles.modalText,
                   {
                     color: tempAvatar
-                      ? Colors.primary
-                      : Colors.textGray,
+                      ? themeColors.primary
+                      : themeColors.muted,
                   },
                 ]}
               >
@@ -125,16 +128,16 @@ export default function ImagePickerModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: themeColors.overlay,
     justifyContent: "center",
     alignItems: "center",
   },
   modalBox: {
     width: "85%",
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     padding: 16,
   },
@@ -143,18 +146,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modalText: {
-    color: "white",
+    color: themeColors.text,
     fontSize: 18,
     fontWeight: "500",
   },
   divider: {
     height: 1,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: themeColors.secondary,
     marginVertical: 10,
   },
   orText: {
     textAlign: "center",
-    color: Colors.textGray,
+    color: themeColors.muted,
     marginVertical: 12,
   },
   footer: {

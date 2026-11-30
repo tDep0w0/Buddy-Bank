@@ -23,7 +23,7 @@ from app.services.accounting import ExpenseValidationError
 from app.services.debt import DebtBalanceInvariantError
 from app.services.money import MonetaryValueError
 from app.services.expense_requests import ExpenseRequestConflict, load_replay, payload_hash, save_replay
-from app.services.receipt_storage import validate_receipt_object, validate_receipt_path
+from app.services.receipt_storage import require_receipt_owner, validate_receipt_object, validate_receipt_path
 from app.services.refund import fingerprint, read_refunds, record_refund, replay_refund
 from app.services.expense import (
     add_expense,
@@ -60,9 +60,11 @@ def _debt_conflict(exc: DebtBalanceInvariantError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
-async def _validate_attachment(path: str | None, group_id: uuid.UUID, actor_id: uuid.UUID) -> None:
+async def _validate_attachment(db: AsyncSession, path: str | None, group_id: uuid.UUID, actor_id: uuid.UUID) -> None:
     if path is not None:
-        await run_in_threadpool(validate_receipt_object, validate_receipt_path(path, group_id), actor_id)
+        path = validate_receipt_path(path, group_id)
+        await require_receipt_owner(db, path, actor_id)
+        await run_in_threadpool(validate_receipt_object, path, None)
 
 
 @router.post("/", response_model=ExpenseRead)
@@ -83,7 +85,7 @@ async def create_expense(
                 return replay
         await require_group_open(db, expense.group_id)
         validate_participants(expense, member_ids)
-        await _validate_attachment(expense.receipt_image_url, expense.group_id, current_user.id)
+        await _validate_attachment(db, expense.receipt_image_url, expense.group_id, current_user.id)
         result = await add_expense(expense, current_user.id, db)
         if idempotency_key is not None and digest is not None:
             await save_replay(db, current_user.id, idempotency_key, digest, result)
@@ -203,7 +205,7 @@ async def update_expense_route(
         # The locked expense may keep its existing receipt even when it was
         # uploaded by a different user. A replacement must belong to the actor.
         if expense_data.receipt_image_url != context.receipt_image_url:
-            await _validate_attachment(expense_data.receipt_image_url, context.group_id, current_user.id)
+            await _validate_attachment(db, expense_data.receipt_image_url, context.group_id, current_user.id)
         updated = await update_expense(
             expense_id, expense_data, db, actor_id=current_user.id,
             has_revision=if_match is not None,

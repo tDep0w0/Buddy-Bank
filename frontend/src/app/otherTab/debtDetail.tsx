@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -16,7 +18,6 @@ import CorrectionSection from "@/components/appTab/payments/CorrectionSection";
 import DebtDetailElement from "@/components/appTab/DebtDetailElement";
 import PaymentReportForm from "@/components/appTab/payments/PaymentReportForm";
 import PaymentReportRow from "@/components/appTab/payments/PaymentReportRow";
-import { Colors } from "@/constants/colors";
 import type { ActivityRead } from "@/services/activity";
 import { getBalances } from "@/services/balance";
 import { getDebts, type OutstandingDebt } from "@/services/debt";
@@ -42,7 +43,7 @@ import {
   requestCorrection,
   approveCorrection,
   rejectCorrection,
-  reportPaymentWithRetry,
+  reportPayment,
   type CorrectionRead,
   type PaymentIntent,
   type SettlementRecord,
@@ -70,6 +71,7 @@ function explainPaymentError(
 }
 
 export default function DebtDetailScreen() {
+  const styles = useThemedStyles(createStyles);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const actor = useReviewActor();
   if (!actor || typeof id !== "string") {
@@ -79,6 +81,8 @@ export default function DebtDetailScreen() {
 }
 
 function DebtDetail({ groupId, actor }: { groupId: string; actor: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [archived, setArchived] = useState(true);
   const [groupName, setGroupName] = useState("Group");
   const [debts, setDebts] = useState<OutstandingDebt[]>([]);
@@ -171,7 +175,7 @@ function DebtDetail({ groupId, actor }: { groupId: string; actor: string }) {
     await gate.current.run(async () => {
       setBusy(true);
       try {
-        await reportPaymentWithRetry(intent, actor);
+        await reportPayment(intent, actor);
         setReportDebt(null);
         if (reviewStore.getActor() !== actor) return;
         Alert.alert(
@@ -257,7 +261,7 @@ function DebtDetail({ groupId, actor }: { groupId: string; actor: string }) {
     });
   }, [actor, archived, busy, groupId, refreshAll, settleError]);
 
-  if (loading) return <View style={styles.centered}><ActivityIndicator color={Colors.primary} size="large" /></View>;
+  if (loading) return <View style={styles.centered}><ActivityIndicator color={themeColors.primary} size="large" /></View>;
   if (error) return <View style={styles.centered}>
     <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
     <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => void refreshAll(true)}>
@@ -273,12 +277,12 @@ function DebtDetail({ groupId, actor }: { groupId: string; actor: string }) {
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refreshAll(true)} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refreshAll(true)} tintColor={themeColors.primary} />}
     >
       {archived ? <Text style={styles.note}>Archived · read-only history</Text> : null}
       <View style={styles.balanceCard}>
         <Text style={styles.sectionTitle}>{groupName} balance</Text>
-        <Text style={[styles.balanceAmount, { color: (groupBalanceCents ?? 0) < 0 ? Colors.red : Colors.primary }]}>
+        <Text style={[styles.balanceAmount, { color: (groupBalanceCents ?? 0) < 0 ? themeColors.danger : themeColors.primary }]}>
           {groupBalanceCents === null ? "—" : `$${formatCents(groupBalanceCents)}`}
         </Text>
         <Text style={styles.note}>Pending payment reports are not included until the recipient confirms them.</Text>
@@ -358,18 +362,18 @@ function DebtDetail({ groupId, actor }: { groupId: string; actor: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: themeColors.background },
   content: { padding: 16, paddingBottom: 36 },
-  centered: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: Colors.background, paddingHorizontal: 24 },
-  error: { color: Colors.red, textAlign: "center", marginBottom: 16 },
-  retryButton: { backgroundColor: Colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 },
-  retryText: { color: Colors.background, fontWeight: "700" },
-  balanceCard: { backgroundColor: Colors.surface, borderRadius: 14, padding: 16, marginBottom: 12 },
-  sectionTitle: { color: "white", fontSize: 18, fontWeight: "700", marginBottom: 10, marginTop: 10 },
+  centered: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: themeColors.background, paddingHorizontal: 24 },
+  error: { color: themeColors.danger, textAlign: "center", marginBottom: 16 },
+  retryButton: { backgroundColor: themeColors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 },
+  retryText: { color: themeColors.onPrimary, fontWeight: "700" },
+  balanceCard: { backgroundColor: themeColors.surface, borderRadius: 14, padding: 16, marginBottom: 12 },
+  sectionTitle: { color: themeColors.text, fontSize: 18, fontWeight: "700", marginBottom: 10, marginTop: 10 },
   balanceAmount: { fontSize: 24, fontWeight: "700", marginBottom: 6 },
-  note: { color: Colors.textGray, fontSize: 13, lineHeight: 18 },
-  empty: { color: Colors.textGray, paddingVertical: 12 },
+  note: { color: themeColors.muted, fontSize: 13, lineHeight: 18 },
+  empty: { color: themeColors.muted, paddingVertical: 12 },
   historySection: { marginTop: 22 },
-  action: { color: Colors.primary, fontWeight: "700", paddingVertical: 10 },
+  action: { color: themeColors.primary, fontWeight: "700", paddingVertical: 10 },
 });

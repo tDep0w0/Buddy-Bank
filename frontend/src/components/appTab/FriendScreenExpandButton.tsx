@@ -1,6 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import { View, FlatList, StyleSheet, Text } from "react-native";
 import GroupRow from "../appTab/GroupRow";
-import { Colors } from "../../constants/colors";
+import { memberBalance } from "@/services/financialPresentation";
 import { router } from "expo-router";
 
 export type GroupBalance = {
@@ -14,20 +16,18 @@ export type GroupBalance = {
 
 type Props = {
   groupId: string;
+  actorId: string;
   balances: GroupBalance[];
 };
 
-export default function FriendScreenExpandButton({ groupId, balances }: Props) {
+export default function FriendScreenExpandButton({ groupId, actorId, balances }: Props) {
+  const styles = useThemedStyles(createStyles);
   const rows = balances.map((b) => ({
     id: b.user.id,
     name: b.user.username,
-    status:
-      b.balance > 0
-        ? "You are owed"
-        : b.balance < 0
-          ? "You owe"
-          : "Settled up",
-    amount: Math.abs(Number(b.balance)),
+    status: "Settled up",
+    presentation: memberBalance(b.balance, b.user.id === actorId),
+    image_url: b.user.image_url,
     type: "friend" as const,
   }));
 
@@ -56,10 +56,10 @@ export default function FriendScreenExpandButton({ groupId, balances }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
   },
   emptyContainer: {
     flex: 1,
@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
     paddingBottom: 60,
   },
   empty: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 16,
   },
 });

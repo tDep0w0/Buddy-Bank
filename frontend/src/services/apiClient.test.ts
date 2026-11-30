@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiClientError, apiRequest, errorMessage, retryUncertain } from "./apiClient";
+import { ApiClientError, apiRequest, cancelApiReads, errorMessage, retryUncertain } from "./apiClient";
 
 const mockedApi = vi.hoisted(() => ({
   API_URL: "http://test.local/api",
@@ -26,6 +26,47 @@ afterEach(() => {
 });
 
 describe("authorized API client", () => {
+  it("deduplicates only identical in-flight actor reads and does not cache settled data", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    const first = apiRequest("/friends/summary", { actor: "a" });
+    expect(apiRequest("/friends/summary", { actor: "a" })).toBe(first);
+    await Promise.all([first, apiRequest("/friends/summary", { actor: "b" })]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await apiRequest("/friends/summary", { actor: "a" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("bounds a native request that never settles, even without an explicit timeout", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = expect(apiRequest("/finance/activity", { actor: "a" })).rejects.toMatchObject({ detail: { category: "timeout" } });
+    await vi.advanceTimersByTimeAsync(8_000);
+    await result;
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps caller cancellation independent and cancels old shared reads at logout", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const controller = new AbortController();
+    const privateRead = apiRequest("/finance/activity", { actor: "a", signal: controller.signal });
+    const shared = apiRequest("/finance/activity", { actor: "a" });
+    expect(privateRead).not.toBe(shared);
+    const first = expect(privateRead).rejects.toMatchObject({ detail: { category: "cancelled" } });
+    const second = expect(shared).rejects.toMatchObject({ detail: { category: "cancelled" } });
+    controller.abort();
+    await first;
+    cancelApiReads();
+    await second;
+  });
+
+  it("does not retry a transport failure on a financial mutation", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("native transport"));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(apiRequest("/payment", { actor: "a", method: "POST" })).rejects.toMatchObject({ detail: { category: "network" } });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
   it("rejects local requests before fetch when there is no bearer token", async () => {
     mockedApi.getAuthHeaders.mockResolvedValueOnce({});
     const fetchMock = vi.fn();

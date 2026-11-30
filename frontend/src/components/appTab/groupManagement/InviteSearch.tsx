@@ -1,13 +1,15 @@
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, TextInput, View } from "react-native";
-import { Colors } from "@/constants/colors";
 import { inviteGroupMember, searchInvitees, type GroupProfile } from "@/services/groupManagement";
-import { Action, groupStyles as styles } from "./Controls";
+import { Action, createGroupStyles } from "./Controls";
 import { createLatestRequest } from "@/services/latestRequest";
 
 export default function InviteSearch({ group, actor, onInvited, disabled }: {
   group: string; actor: string; onInvited: () => void; disabled: boolean;
 }) {
+  const styles = useThemedStyles(createGroupStyles);
+  const { tokens: { colors: themeColors } } = useTheme();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GroupProfile[]>();
   const [error, setError] = useState("");
@@ -41,9 +43,9 @@ export default function InviteSearch({ group, actor, onInvited, disabled }: {
   };
   return <View style={styles.card}>
     <Text style={styles.title}>Invite people</Text>
-    <TextInput style={styles.input} placeholder="Name or username (2+ characters)" placeholderTextColor={Colors.textGray} value={query}
+    <TextInput style={styles.input} placeholder="Name or username (2+ characters)" placeholderTextColor={themeColors.placeholder} value={query}
       editable={!sending && !disabled} autoCapitalize="none" onChangeText={(value) => { latest.invalidate(); setResults(undefined); setQuery(value); }} />
-    {loading ? <ActivityIndicator color={Colors.primary} /> : null}
+    {loading ? <ActivityIndicator color={themeColors.primary} /> : null}
     {error ? <><Text style={styles.alert}>{error}</Text><Action label="Refresh search" onPress={() => setAttempt((value) => value + 1)} /></> : null}
     {!error && results?.length === 0 ? <Text style={styles.text}>No eligible users found.</Text> : null}
     {results?.map((result) => <View key={result.id} style={styles.row}>

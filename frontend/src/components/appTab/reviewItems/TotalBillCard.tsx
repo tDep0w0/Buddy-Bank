@@ -1,11 +1,13 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Colors } from '@/constants/colors';
 import { formatCents } from '@/services/money';
 
 type Props = { totalCents: number };
 
 export default function TotalBillCard({ totalCents }: Props) {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.card}>
       <Text style={styles.label}>TOTAL BILL</Text>
@@ -14,13 +16,13 @@ export default function TotalBillCard({ totalCents }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   card: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 16,
     padding: 16,
-    borderWidth: 1, borderColor: Colors.border,
+    borderWidth: 1, borderColor: themeColors.border,
   },
-  label: { color: Colors.textGray, fontSize: 12, marginBottom: 6 },
-  amount: { color: '#fff', fontSize: 28, fontWeight: '700' },
+  label: { color: themeColors.muted, fontSize: 12, marginBottom: 6 },
+  amount: { color: themeColors.text, fontSize: 28, fontWeight: '700' },
 });

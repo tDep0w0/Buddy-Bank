@@ -1,7 +1,8 @@
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
+import { View, Text, StyleSheet } from "react-native";
 import ExpensesRow from "./ExpensesRow";
-import { Colors } from "@/constants/colors";
-import { formatCents, parseStoredMoneyToCents } from "@/services/money";
+import { compactExpenseDate } from "@/services/financialPresentation";
 import { canManageExpense } from "@/services/expenseFormState";
 import { expenseDay } from "@/services/expenseDate";
 
@@ -45,6 +46,7 @@ function groupByDate(expenses: GroupExpense[]) {
 }
 
 export default function ExpensesContent({ expenses, actorId, onPressExpense, onEditExpense, onDeleteExpense, emptyMessage, isEditable }: Props) {
+  const styles = useThemedStyles(createStyles);
   const groups = groupByDate(expenses);
 
   if (expenses.length === 0) {
@@ -59,14 +61,10 @@ export default function ExpensesContent({ expenses, actorId, onPressExpense, onE
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={styles.container}>
       {groups.map((group) => (
         <View style={styles.ele} key={group.items[0].id}>
-          <Text style={styles.date}>{group.label}</Text>
+          <Text accessibilityRole="header" style={styles.date}>{group.label}</Text>
 
           <View style={styles.separatorLine} />
 
@@ -75,9 +73,10 @@ export default function ExpensesContent({ expenses, actorId, onPressExpense, onE
               <ExpensesRow
                 expenseInfo={{
                   name: expense.description || "(no description)",
-                  amount: formatCents(parseStoredMoneyToCents(String(expense.amount))),
-                  time: expense.occurred_on ? "Purchase date" : "Recorded date · purchase date unknown",
-                  payer: expense.payer_ids.length > 1 ? `${expense.payer_ids.length} payers` : expense.payer?.username ?? "Unknown",
+                  amount: String(expense.amount),
+                  time: compactExpenseDate(group.label, !!expense.occurred_on),
+                  payer: expense.payer_ids.length > 1 ? `${expense.payer_ids.length} people` : expense.payer?.username ?? "Unknown payer",
+                  category: expense.category,
                 }}
                 onPress={() => onPressExpense(expense.id)}
                 onEdit={canManageExpense(expense.created_by, actorId) && isEditable?.(expense) && onEditExpense ? () => onEditExpense(expense.id) : undefined}
@@ -90,23 +89,19 @@ export default function ExpensesContent({ expenses, actorId, onPressExpense, onE
           ))}
         </View>
       ))}
-    </ScrollView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
-    flex: 1,
-    marginTop: 14,
-  },
-  contentContainer: {
-    paddingBottom: 10,
+    marginTop: 12,
   },
   ele: {
     marginBottom: 22,
   },
   date: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 16,
     fontWeight: "500",
     marginBottom: 6,
@@ -114,7 +109,7 @@ const styles = StyleSheet.create({
   separatorLine: {
     width: "100%",
     height: 1,
-    backgroundColor: Colors.textGray,
+    backgroundColor: themeColors.muted,
     marginVertical: 2,
   },
   emptyContainer: {
@@ -122,15 +117,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: 24,
-    paddingBottom: 60,
+    paddingVertical: 24,
   },
   empty: {
-    color: "white",
+    color: themeColors.text,
     fontSize: 18,
     fontWeight: "600",
   },
   emptyHint: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 14,
     textAlign: "center",
     marginTop: 8,

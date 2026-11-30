@@ -1,26 +1,11 @@
-import { Colors } from "@/constants/colors";
-import { Stack, router } from "expo-router";
+import { Stack } from "expo-router";
+import { useStackOptions } from "@/theme/navigation";
 
 export default function Layout() {
+  const options = useStackOptions();
   return (
-    <Stack>
-      <Stack.Screen
-        name="index"
-        options={{
-          headerShown: true,
-          title: "My Groups",
-          headerTitleAlign: "center",
-          headerStyle: {
-            backgroundColor: Colors.background,
-          },
-          headerTitleStyle: {
-            color: "white",
-            fontSize: 18,
-            fontWeight: "600",
-          },
-          headerTintColor: Colors.primary,
-        }}
-      />
+    <Stack screenOptions={options}>
+      <Stack.Screen name="index" options={{ title: "Groups" }} />
     </Stack>
   );
 }

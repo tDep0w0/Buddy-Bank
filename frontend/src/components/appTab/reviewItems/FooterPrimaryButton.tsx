@@ -1,31 +1,15 @@
-import React from 'react';
-import { View, TouchableOpacity, Text, StyleSheet } from 'react-native';
-import { Colors } from '@/constants/colors';
+import { Ionicons } from "@expo/vector-icons";
+import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import AccessiblePressable from "@/components/common/AccessiblePressable";
+import { useTheme } from "@/theme/themeContext";
 
-type Props = { label: string; onPress: () => void };
-
-export default function FooterPrimaryButton({ label, onPress }: Props) {
-  return (
-    <View style={styles.wrap}>
-      <TouchableOpacity onPress={onPress} style={styles.btn} activeOpacity={0.9}>
-        <Text style={styles.icon}>✓</Text>
-        <Text style={styles.label}>{label}</Text>
-      </TouchableOpacity>
-    </View>
-  );
+export default function FooterPrimaryButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const { bottom } = useSafeAreaInsets();
+  const { tokens } = useTheme();
+  return <View style={{ padding: tokens.spacing.md, paddingBottom: Math.max(bottom, tokens.spacing.md), backgroundColor: tokens.colors.background }}>
+    <AccessiblePressable label={label} onPress={onPress} icon={Check} />
+  </View>;
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    padding: 12,
-    backgroundColor: Colors.background,
-  },
-  btn: {
-    backgroundColor: Colors.primary,
-    height: 52, borderRadius: 14,
-    alignItems: 'center', justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  icon: { color: '#083b1f', fontWeight: '900', marginRight: 8, fontSize: 16 },
-  label: { color: '#083b1f', fontWeight: '800', fontSize: 16 },
-});
+function Check(color: string) { return <Ionicons name="checkmark" color={color} size={18} />; }

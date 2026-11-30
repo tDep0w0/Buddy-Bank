@@ -1,16 +1,20 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Image, Text, View } from "react-native";
-import { Colors } from "@/constants/colors";
 import { useRouteReviewDraft } from "@/services/reviewStore";
 import { getReceiptSignedUrl } from "@/services/receipt";
 
 export default function ViewReceiptScreen() {
+  const styles = useThemedStyles(createStyles);
   const { id, draft } = useRouteReviewDraft();
   if (!draft?.receiptPath) return <View style={styles.center}><Text style={styles.placeholder}>No receipt image available.</Text></View>;
   return <ReceiptPreview key={id} receiptPath={draft.receiptPath} groupId={draft.scope.groupId} />;
 }
 
 function ReceiptPreview({ receiptPath, groupId }: { receiptPath: string; groupId: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [signedUrl, setSignedUrl] = useState("");
   const [error, setError] = useState("");
 
@@ -48,16 +52,16 @@ function ReceiptPreview({ receiptPath, groupId }: { receiptPath: string; groupId
         ) : error ? (
           <Text style={styles.placeholder}>{error}</Text>
         ) : (
-          <ActivityIndicator color={Colors.primary} />
+          <ActivityIndicator color={themeColors.primary} />
         )}
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   img: { width: "100%", height: "100%" },
-  placeholder: { color: Colors.textGray, fontSize: 16 },
+  placeholder: { color: themeColors.muted, fontSize: 16 },
 });

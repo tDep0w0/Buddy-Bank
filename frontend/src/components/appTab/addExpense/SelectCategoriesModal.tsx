@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { Modal, View, Text, Pressable, StyleSheet, FlatList, ViewStyle, } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '@/constants/colors';
 
 /** ------- Types ------- */
 export type Category = {
@@ -29,9 +30,11 @@ const SelectCategoriesModal: React.FC<Props> = ({
   onClose,
   containerStyle,
 }) => {
-  const BORDER = (Colors as any).border ?? 'rgba(255,255,255,0.08)';
-  const overlayBg = 'rgba(0,0,0,0.55)';
-  const rowDivider = 'rgba(255,255,255,0.06)';
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const BORDER = themeColors.border;
+  const overlayBg = themeColors.overlay;
+  const rowDivider = themeColors.divider;
 
   return (
     <Modal
@@ -45,12 +48,12 @@ const SelectCategoriesModal: React.FC<Props> = ({
 
       {/* Bottom sheet */}
       <View style={styles.bottomWrap} pointerEvents="box-none">
-        <View style={[styles.sheet, { backgroundColor: Colors.surface, borderColor: BORDER }, containerStyle]}>
+        <View style={[styles.sheet, { backgroundColor: themeColors.surface, borderColor: BORDER }, containerStyle]}>
           {/* Header */}
           <View style={styles.header}>
             <Text style={styles.title}>Select Category</Text>
             <Pressable hitSlop={8} onPress={onClose}>
-              <Ionicons name="close" size={20} color="#FFFFFF" />
+              <Ionicons name="close" size={20} color={themeColors.text} />
             </Pressable>
           </View>
 
@@ -85,7 +88,7 @@ const SelectCategoriesModal: React.FC<Props> = ({
                     <Ionicons
                       name={item.icon}
                       size={18}
-                      color="#FFFFFF"
+                      color={themeColors.text}
                     />
                   </View>
 
@@ -93,7 +96,7 @@ const SelectCategoriesModal: React.FC<Props> = ({
                   <Text style={styles.name}>{item.name}</Text>
 
                   {/* Check the box on the right if you want to select it. */}
-                  {selected && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
+                  {selected && <Ionicons name="checkmark-circle" size={20} color={themeColors.primary} />}
                 </Pressable>
               );
             }}
@@ -108,7 +111,7 @@ const SelectCategoriesModal: React.FC<Props> = ({
 export default SelectCategoriesModal;
 
 /** ------- Styles ------- */
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   bottomWrap: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -127,10 +130,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
+    borderBottomColor: themeColors.border,
   },
   title: {
-    color: '#FFFFFF',
+    color: themeColors.text,
     fontSize: 16,
     fontWeight: '700',
   },
@@ -146,7 +149,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   rowSelected: {
-    backgroundColor: 'rgba(0,200,83,0.12)',
+    backgroundColor: themeColors.selected,
   },
   leftAccent: {
     position: 'absolute',
@@ -154,7 +157,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 6,
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     borderTopRightRadius: 4,
     borderBottomRightRadius: 4,
   },
@@ -167,7 +170,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   name: {
-    color: '#FFFFFF',
+    color: themeColors.text,
     fontSize: 16,
     fontWeight: '600',
     flex: 1,

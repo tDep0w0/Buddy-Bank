@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
 import { isSupportedReceiptType, prepareReceiptImage } from "@/services/receiptImage";
 import {
@@ -10,7 +12,6 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
-import { Colors } from "@/constants/colors";
 import ImagePickerModal from "../PhotoPickerModal";
 
 interface ScanReceiptButtonProps {
@@ -28,6 +29,8 @@ export default function ScanReceiptButton({
   replacing = false,
   onAttachWithoutAi,
 }: ScanReceiptButtonProps) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [modalVisible, setModalVisible] = useState(false);
   const blocked = loading || disabled;
   const buttonLabel = loading ? "Analyzing…" : replacing ? "Scan Another Photo" : "Scan Receipt";
@@ -45,12 +48,12 @@ export default function ScanReceiptButton({
         ]}
       >
         {loading ? (
-          <ActivityIndicator size="small" color={Colors.background} />
+          <ActivityIndicator size="small" color={themeColors.onPrimary} />
         ) : (
           <Ionicons
             name="scan-outline"
             size={20}
-            color={Colors.background}
+            color={themeColors.onPrimary}
           />
         )}
         <Text style={styles.text}>{buttonLabel}</Text>
@@ -87,9 +90,9 @@ export default function ScanReceiptButton({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   btn: {
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
@@ -101,7 +104,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   text: {
-    color: Colors.background,
+    color: themeColors.onPrimary,
     fontWeight: "600",
     fontSize: 20,
     marginLeft: 4,

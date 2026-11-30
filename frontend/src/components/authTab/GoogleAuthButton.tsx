@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, Image, View } from 'react-native';
-import { Colors } from '../../constants/colors';
 
 export interface GoogleAuthButtonProps {
   onPress: () => void | Promise<void>;
@@ -8,6 +9,7 @@ export interface GoogleAuthButtonProps {
 }
 
 const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({ onPress, disabled }) => {
+  const styles = useThemedStyles(createStyles);
   return (
     <View>
       <View style={styles.separatorContainer}>
@@ -36,13 +38,13 @@ const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({ onPress, disabled }
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   button: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     paddingVertical: 18,
     borderRadius: 12,
     alignItems: 'center',
-    borderColor: '#ccc',
+    borderColor: themeColors.border,
     borderWidth: 1,
   },
   buttonDisabled: {
@@ -58,12 +60,12 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   text: {
-    color: '#FFFFFF', // nếu surface là sáng, đổi sang '#000000'
+    color: themeColors.text, // nếu surface là sáng, đổi sang '#000000'
     fontSize: 18,
     fontWeight: '500',
   },
   textDisabled: {
-    color: '#e6e6e6', // hoặc '#888' nếu nền sáng
+    color: themeColors.muted, // hoặc '#888' nếu nền sáng
   },
   separatorContainer: {
     flexDirection: 'row',
@@ -73,11 +75,11 @@ const styles = StyleSheet.create({
   separatorLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#ccc',
+    backgroundColor: themeColors.secondary,
   },
   separatorText: {
     marginHorizontal: 10,
-    color: '#ccc',
+    color: themeColors.muted,
     fontSize: 15,
   },
 });

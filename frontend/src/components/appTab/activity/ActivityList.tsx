@@ -1,5 +1,6 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Colors } from "@/constants/colors";
 import {
   activityDescription,
   activityIsAvailable,
@@ -19,6 +20,7 @@ type Props = {
 };
 
 export function ActivityRow({ event, showGroupName }: { event: ActivityRead; showGroupName?: boolean }) {
+  const styles = useThemedStyles(createStyles);
   const available = activityIsAvailable(event);
   let amount = "";
   if (available && event.amount) {
@@ -41,7 +43,9 @@ export function ActivityRow({ event, showGroupName }: { event: ActivityRead; sho
 export default function ActivityList({
   items, loading, error, onRetry, emptyMessage = "No recent activity.", showGroupName,
 }: Props) {
-  if (loading) return <ActivityIndicator color={Colors.primary} style={styles.spinner} />;
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  if (loading) return <ActivityIndicator color={themeColors.primary} style={styles.spinner} />;
   if (error) return <View>
     <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
     {onRetry ? <TouchableOpacity onPress={onRetry}><Text style={styles.action}>Retry activity</Text></TouchableOpacity> : null}
@@ -52,16 +56,16 @@ export default function ActivityList({
   ))}</View>;
 }
 
-const styles = StyleSheet.create({
-  row: { backgroundColor: Colors.surface, borderRadius: 12, padding: 14, marginBottom: 8 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  row: { backgroundColor: themeColors.surface, borderRadius: 12, padding: 14, marginBottom: 8 },
   rowTop: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
-  title: { color: "white", fontWeight: "600", fontSize: 15, flexShrink: 1 },
-  unavailable: { color: Colors.textGray },
-  amount: { color: Colors.primary, fontWeight: "700" },
-  description: { color: "white", marginTop: 5, fontSize: 14 },
-  meta: { color: Colors.textGray, fontSize: 12, marginTop: 4 },
-  empty: { color: Colors.textGray, paddingVertical: 12 },
-  error: { color: Colors.red, paddingVertical: 8 },
-  action: { color: Colors.primary, paddingVertical: 8, fontWeight: "700" },
+  title: { color: themeColors.text, fontWeight: "600", fontSize: 15, flexShrink: 1 },
+  unavailable: { color: themeColors.muted },
+  amount: { color: themeColors.primary, fontWeight: "700" },
+  description: { color: themeColors.text, marginTop: 5, fontSize: 14 },
+  meta: { color: themeColors.muted, fontSize: 12, marginTop: 4 },
+  empty: { color: themeColors.muted, paddingVertical: 12 },
+  error: { color: themeColors.danger, paddingVertical: 8 },
+  action: { color: themeColors.primary, paddingVertical: 8, fontWeight: "700" },
   spinner: { marginVertical: 18 },
 });

@@ -15,8 +15,12 @@ This is an [Expo](https://expo.dev) project created with [`create-expo-app`](htt
 2. Start the app
 
    ```bash
-   npx expo start
+   npx expo start --localhost --port 8081 -c
    ```
+
+   For this repo's verified iOS Simulator flow (Node `22.23.5`, dummy env, and
+   `xcrun simctl openurl` instead of `--ios`), see the
+   [root README](../README.md#ios-simulator--reliable-manual-launch-recommended).
 
 In the output, you'll find options to open the app in a
 

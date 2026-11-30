@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from "react";
 import { Modal, View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { Colors } from "@/constants/colors";
 
 interface LogoutModalProps {
   visible: boolean;
@@ -12,6 +13,8 @@ interface LogoutModalProps {
 }
 
 const CustomizeModal: React.FC<LogoutModalProps> = ({ visible, title, text1, text2, action1, action2, ...rest }) => {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <Modal visible={visible} transparent animationType="fade">
       <View style={styles.modalOverlay}>
@@ -23,7 +26,7 @@ const CustomizeModal: React.FC<LogoutModalProps> = ({ visible, title, text1, tex
           <View style={styles.divider} />
 
           <TouchableOpacity style={styles.modalItem} onPress={action1}>
-            <Text style={[styles.modalText, { color: Colors.red, fontWeight: "600" }]}>
+            <Text style={[styles.modalText, { color: themeColors.danger, fontWeight: "600" }]}>
               {text1}
             </Text>
           </TouchableOpacity>
@@ -39,16 +42,16 @@ const CustomizeModal: React.FC<LogoutModalProps> = ({ visible, title, text1, tex
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: themeColors.overlay,
     justifyContent: "center",
     alignItems: "center",
   },
   modalBox: {
     width: "75%",
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 16,
     paddingVertical: 12,
   },
@@ -57,13 +60,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modalText: {
-    color: "white",
+    color: themeColors.text,
     fontSize: 18,
     fontWeight: "400",
   },
   divider: {
     height: 1,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: themeColors.secondary,
     marginVertical: 2,
   },
 });

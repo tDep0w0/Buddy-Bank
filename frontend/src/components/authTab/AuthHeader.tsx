@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
@@ -7,6 +9,7 @@ interface AuthHeaderProps {
 }
 
 const AuthHeader: React.FC<AuthHeaderProps> = ({ title, subtitle }) => {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{title}</Text>
@@ -15,7 +18,7 @@ const AuthHeader: React.FC<AuthHeaderProps> = ({ title, subtitle }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   container: {
     marginBottom: 25,
     alignItems: 'center',
@@ -23,11 +26,11 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 32,
     fontWeight: 'bold',
-    color: '#fff',
+    color: themeColors.text,
   },
   subtitle: {
     fontSize: 18,
-    color: '#ccc',
+    color: themeColors.muted,
     marginTop: 10,
     textAlign: 'center',
   },

@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React, { useMemo } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Colors } from "@/constants/colors";
 import TotalBillCard from "@/components/appTab/reviewItems/TotalBillCard";
 import ViewReceiptButton from "@/components/appTab/reviewItems/ViewReceiptButton";
 import SectionTitle from "@/components/appTab/reviewItems/SectionTitle";
@@ -20,6 +21,7 @@ const noItems: ReviewItem[] = [];
 const fallbackStructured: StructuredReceipt = { merchant: null, location: null, occurredOn: null, dateStatus: "unknown", warnings: [] };
 
 export default function ReviewItemsScreen() {
+  const styles = useThemedStyles(createStyles);
   const { id, draft } = useRouteReviewDraft();
   const items = draft?.items ?? noItems;
   const totals = draft?.totals ?? defaultTotals(items);
@@ -84,10 +86,10 @@ export default function ReviewItemsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: themeColors.background },
   content: { paddingHorizontal: 16, paddingBottom: 28 },
   topCard: { marginBottom: 16 },
-  helper: { color: Colors.textGray, marginTop: 10 },
-  error: { color: "#ff8f8f", marginTop: 8 },
+  helper: { color: themeColors.muted, marginTop: 10 },
+  error: { color: themeColors.danger, marginTop: 8 },
 });

@@ -1,8 +1,9 @@
+import { Avatar } from "@/components/appTab/common/Avatar";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Image, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Colors } from "@/constants/colors";
-import { Action, confirmAction, groupStyles as styles } from "@/components/appTab/groupManagement/Controls";
+import { Action, confirmAction, createGroupStyles } from "@/components/appTab/groupManagement/Controls";
 import SettingsEditor from "@/components/appTab/groupManagement/SettingsEditor";
 import InviteSearch from "@/components/appTab/groupManagement/InviteSearch";
 import { changeGroupRole, getManagement, groupAction, groupPermissions, removeGroupMember, resolveInvitation, type GroupManagement } from "@/services/groupManagement";
@@ -10,15 +11,18 @@ import { createLatestRequest } from "@/services/latestRequest";
 import { reviewStore, useReviewActor } from "@/services/reviewStore";
 
 export default function GroupMembersScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const styles = useThemedStyles(createGroupStyles);
+  const { id, edit } = useLocalSearchParams<{ id?: string; edit?: string }>();
   const actor = useReviewActor();
   if (!actor || typeof id !== "string") return <View style={[styles.screen, styles.content]}><Text style={styles.text}>Sign in and select a group.</Text></View>;
-  return <GroupMembers key={`${actor}:${id}`} actor={actor} id={id} />;
+  return <GroupMembers key={`${actor}:${id}`} actor={actor} id={id} startEditing={edit === "1"} />;
 }
 
-function GroupMembers({ actor, id }: { actor: string; id: string }) {
+function GroupMembers({ actor, id, startEditing }: { actor: string; id: string; startEditing: boolean }) {
+  const styles = useThemedStyles(createGroupStyles);
+  const { tokens: { colors: themeColors } } = useTheme();
   const [group, setGroup] = useState<GroupManagement>();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -71,11 +75,11 @@ function GroupMembers({ actor, id }: { actor: string; id: string }) {
   const archived = !!group?.archived_at;
   const p = group ? groupPermissions(group.role, archived) : null;
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
-    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={Colors.primary} />}>
-    <Stack.Screen options={{ title: "Group Members", headerShown: true, headerTintColor: Colors.primary, headerStyle: { backgroundColor: Colors.background } }} />
+    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={themeColors.primary} />}>
+    <Stack.Screen options={{ title: "Group Members", headerShown: true, headerTintColor: themeColors.primary, headerStyle: { backgroundColor: themeColors.background } }} />
     {error ? <View style={styles.card}><Text accessibilityRole="alert" style={styles.alert}>{error}</Text><Action label="Refresh group" onPress={() => void load()} /></View> : null}
     {info ? <Text accessibilityLiveRegion="polite" style={styles.success}>{info}</Text> : null}
-    {!group && !error ? <ActivityIndicator color={Colors.primary} /> : null}
+    {!group && !error ? <ActivityIndicator color={themeColors.primary} /> : null}
     {group && p ? <>
       <Text style={styles.title}>{group.name} · {archived ? "Archived" : "Active"}</Text>
       {!group.owner_id ? <Text style={styles.text}>Legacy ownership is unresolved. Owner actions are unavailable until verified by support.</Text> : null}
@@ -96,8 +100,7 @@ function GroupMembers({ actor, id }: { actor: string; id: string }) {
         const canChange = p.assign && member.active && member.id !== actor && member.role !== "owner";
         return <View key={member.id} style={styles.card}>
           <View style={styles.row}>
-            <Image accessibilityLabel={`${name} avatar`} style={styles.avatar} source={member.image_url && /^https?:\/\//.test(member.image_url)
-              ? { uri: member.image_url } : require("../../../assets/images/default_ava.jpg")} />
+            <Avatar uri={member.image_url} name={name} size={40} />
             <View><Text style={styles.title}>{name}{member.id === actor ? " (you)" : ""}</Text>
               <Text style={styles.text}>{member.role.toUpperCase()} · {member.active ? "Active" : "Inactive"} · Balance USD {member.balance}</Text></View>
           </View>

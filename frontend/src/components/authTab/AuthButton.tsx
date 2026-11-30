@@ -1,7 +1,5 @@
-import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, View } from 'react-native';
-import ArrowRight from '../../../assets/images/arrow_right.svg';
-import { Colors } from '../../constants/colors';
+import { Ionicons } from "@expo/vector-icons";
+import AccessiblePressable from "@/components/common/AccessiblePressable";
 
 export interface AuthButtonProps {
   title: string;
@@ -9,48 +7,8 @@ export interface AuthButtonProps {
   disabled?: boolean;
 }
 
-const AuthButton: React.FC<AuthButtonProps> = ({ title, onPress, disabled }) => {
-  return (
-    <TouchableOpacity
-      style={[styles.button, disabled && styles.buttonDisabled]}
-      onPress={onPress}
-      disabled={!!disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
-      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-    >
-      <View style={styles.content}>
-        <Text style={[styles.text, disabled && styles.textDisabled]}>{title}</Text>
-        <ArrowRight width={20} height={20} fill={disabled ? '#888' : 'black'} style={{ marginLeft: 8 }} />
-      </View>
-    </TouchableOpacity>
-  );
-};
+export default function AuthButton({ title, onPress, disabled }: AuthButtonProps) {
+  return <AccessiblePressable label={title} onPress={onPress} disabled={disabled} icon={Arrow} />;
+}
 
-const styles = StyleSheet.create({
-  button: {
-    backgroundColor: Colors.primary,
-    paddingVertical: 18,
-    borderRadius: 12,
-    alignItems: 'center',
-    borderColor: Colors.primary,
-    borderWidth: 1,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  text: {
-    color: 'black',
-    fontWeight: 'bold',
-    fontSize: 18,
-  },
-  textDisabled: {
-    color: '#222', 
-  },
-  content: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-});
-
-export default AuthButton;
+function Arrow(color: string) { return <Ionicons name="arrow-forward-outline" color={color} size={18} />; }

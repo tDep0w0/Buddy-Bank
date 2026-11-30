@@ -1,13 +1,17 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useCallback, useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   View,
+  Alert,
   Text,
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
-  TextInput, ScrollView,
+  TextInput, ScrollView, useWindowDimensions,
 } from "react-native";
-import { Colors } from "@/constants/colors";
+import { SafeAreaView } from "react-native-safe-area-context";
+import AccessiblePressable from "@/components/common/AccessiblePressable";
 import { router, useLocalSearchParams } from "expo-router";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -31,7 +35,8 @@ import { canReportPayment } from "@/services/settlement";
 import { searchExpenses, type ExpenseFilters } from "@/services/expense";
 import { DEFAULT_CATEGORIES } from "@/constants/categories";
 import { formatCents, parseStoredMoneyToCents } from "@/services/money";
-import { useReviewActor } from "@/services/reviewStore";
+import { reviewStore, useReviewActor } from "@/services/reviewStore";
+import { getManagement, groupAction, groupPermissions } from "@/services/groupManagement";
 import { createLatestRequest } from "@/services/latestRequest";
 import OccurrenceDatePicker from "@/components/appTab/addExpense/OccurrenceDatePicker";
 
@@ -43,6 +48,7 @@ type GroupInfo = {
 };
 
 export default function GroupDetail() {
+  const styles = useThemedStyles(createStyles);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const actorId = useReviewActor();
   if (!actorId || typeof id !== "string") return <View style={styles.centered}><Text style={styles.errorText}>Sign in and select a group.</Text></View>;
@@ -50,6 +56,9 @@ export default function GroupDetail() {
 }
 
 function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const { fontScale } = useWindowDimensions();
   const navigation = useNavigation();
   const latest = useRef(createLatestRequest()).current;
   const [activeTab, setActiveTab] = useState<"expenses" | "balances" | "debts">(
@@ -63,6 +72,8 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   const [members, setMembers] = useState<{id: string; name: string}[]>([]);
   const [balances, setBalances] = useState<GroupBalance[]>([]);
   const [debts, setDebts] = useState<OutstandingDebt[]>([]);
+  const [debtState, setDebtState] = useState<"loading" | "ready" | "error">("loading");
+  const retryDebts = useRef<() => void>(() => {});
   const [reports, setReports] = useState<PaymentReportItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -103,27 +114,16 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   }, [activeTab, actorId, authorized, filters, groupId, pages]);
   const archived = !!group?.archived_at;
   const pendingCents = pendingReportCents(reports, groupId);
-
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: group?.name ?? "Group Details",
-      headerRight: () => group ? <TouchableOpacity accessibilityLabel="Group members and settings" onPress={() => router.push({ pathname: "/otherTab/groupMembers", params: { id: groupId } })}>
-        <Ionicons name="people-outline" size={24} color={Colors.primary} />
-      </TouchableOpacity> : null,
-    });
-  }, [navigation, group, groupId]);
+  const menuBusy = useRef(false);
 
   const fetchData = useCallback(async () => {
     const current = latest.start();
     try {
       setError(null);
-      const [info, balanceRows, members, openDebts, incoming, outgoing] = await Promise.all([
+      const [info, balanceRows, members] = await Promise.all([
         getGroupInfo(groupId, actorId),
         getBalances(groupId, actorId),
         getGroupMembers(groupId, true),
-        getDebts(groupId, actorId),
-        getPaymentReports("incoming", actorId),
-        getPaymentReports("outgoing", actorId),
       ]);
       if (!current()) return;
       setGroup(info.group);
@@ -131,8 +131,6 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
       setUserExpenseCents(info.userExpenseCents);
       setTotalExpenseCents(info.totalExpenseCents);
       setBalances(balanceRows as GroupBalance[]);
-      setDebts(openDebts);
-      setReports([...incoming, ...outgoing].sort((a, b) => b.created_at.localeCompare(a.created_at)));
     } catch (e: any) {
       if (current()) {
         setGroup(null);
@@ -145,6 +143,47 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
     }
   }, [groupId, actorId, latest]);
 
+  const openMenu = useCallback(async () => {
+    if (menuBusy.current) return;
+    menuBusy.current = true;
+    const members = (edit = false) => router.push({ pathname: "/otherTab/groupMembers", params: { id: groupId, ...(edit ? { edit: "1" } : {}) } });
+    const confirm = (action: "archive" | "restore" | "leave", label: string, message: string) => {
+      Alert.alert(`${label}?`, message, [{ text: "Cancel", style: "cancel" }, { text: label, style: action === "restore" ? "default" : "destructive", onPress: async () => {
+        if (menuBusy.current || reviewStore.getActor() !== actorId) return;
+        menuBusy.current = true;
+        try {
+          await groupAction(actorId, groupId, action);
+          if (reviewStore.getActor() !== actorId) return;
+          if (action === "leave") router.dismissTo("/appTab/groupTab");
+          else await fetchData();
+        } catch (cause) {
+          if (reviewStore.getActor() === actorId) Alert.alert(`Could not ${label.toLowerCase()}`, cause instanceof Error ? cause.message : "Refresh the group before trying again.");
+        } finally { menuBusy.current = false; }
+      } }]);
+    };
+    try {
+      const management = await getManagement(actorId, groupId);
+      if (reviewStore.getActor() !== actorId || !navigation.isFocused()) return;
+      const archived = !!management.archived_at;
+      const p = groupPermissions(management.role, archived);
+      const buttons = [{ text: "View members", onPress: () => members() }];
+      if (p.manage) buttons.push({ text: "Edit group", onPress: () => members(true) });
+      if (p.archive) buttons.push(archived
+        ? { text: "Restore group", onPress: () => confirm("restore", "Restore group", "Members can resume activity. Cancelled invitations are not restored.") }
+        : { text: "Archive group", onPress: () => confirm("archive", "Archive group", "Outstanding balances and pending financial operations must be resolved first. History stays readable, and pending invitations are cancelled.") });
+      if (p.leave) buttons.push({ text: "Leave group", onPress: () => confirm("leave", "Leave group", "You will lose access to the group. Its financial history remains.") });
+      Alert.alert("Group actions", undefined, [...buttons, { text: "Cancel", style: "cancel" }]);
+    } catch (cause) {
+      if (reviewStore.getActor() === actorId && navigation.isFocused()) Alert.alert("Group actions unavailable", cause instanceof Error ? cause.message : "Open the menu to retry.");
+    } finally { menuBusy.current = false; }
+  }, [actorId, fetchData, groupId, navigation]);
+
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: group?.name ?? "Group Details", headerRight: () => group ? <TouchableOpacity style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Group actions" onPress={openMenu}>
+      <Ionicons name="ellipsis-horizontal" size={24} color={themeColors.primary} />
+    </TouchableOpacity> : null });
+  }, [navigation, group, openMenu, styles.iconButton, themeColors.primary]);
+
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
@@ -153,10 +192,27 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
     }, [fetchData, latest]),
   );
 
+  useFocusEffect(useCallback(() => {
+    if (activeTab !== "debts" || !authorized) return;
+    let current = true;
+    retryDebts.current = () => {
+      setDebtState("loading");
+      void Promise.all([getDebts(groupId, actorId), getPaymentReports("incoming", actorId), getPaymentReports("outgoing", actorId)])
+        .then(([open, incoming, outgoing]) => {
+          if (!current) return;
+          setDebts(open);
+          setReports([...incoming, ...outgoing]);
+          setDebtState("ready");
+        }).catch(() => { if (current) setDebtState("error"); });
+    };
+    retryDebts.current();
+    return () => { current = false; retryDebts.current = () => {}; };
+  }, [activeTab, actorId, authorized, groupId]));
+
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={Colors.primary} size="large" />
+        <ActivityIndicator color={themeColors.primary} size="large" />
       </View>
     );
   }
@@ -179,59 +235,21 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
   }
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView edges={["left", "right", "bottom"]} style={styles.container}>
       {archived ? <Text style={styles.tabText}>Archived · Read-only history</Text> : null}
-      <View style={styles.tabContainer}>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === "expenses" && styles.activeTab]}
-          onPress={() => setActiveTab("expenses")}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === "expenses" && styles.activeTabText,
-            ]}
-          >
-            Expenses
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tab, activeTab === "balances" && styles.activeTab]}
-          onPress={() => setActiveTab("balances")}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === "balances" && styles.activeTabText,
-            ]}
-          >
-            Balances
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tab, activeTab === "debts" && styles.activeTab]}
-          onPress={() => setActiveTab("debts")}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === "debts" && styles.activeTabText,
-            ]}
-          >
-            Debts
-          </Text>
-        </TouchableOpacity>
+      <View style={[styles.tabContainer, fontScale >= 1.45 && { flexDirection: "column" }]}>
+        {(["expenses", "balances", "debts"] as const).map((tab) => (
+          <AccessiblePressable key={tab} label={tab[0].toUpperCase() + tab.slice(1)} variant="secondary" selected={activeTab === tab} style={fontScale >= 1.45 ? undefined : styles.tab} onPress={() => setActiveTab(tab)} />
+        ))}
       </View>
 
       <View style={styles.wrapper}>
         {activeTab === "expenses" ? (
-          <View style={styles.expense}>
+          <ScrollView style={styles.expense} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.expenseContent}>
             <HeaderExpenses
               expense={{ myCents: userExpenseCents, totalCents: totalExpenseCents }}
             />
-            <TextInput accessibilityLabel="Search expenses" style={styles.search} placeholder="Search description or merchant" placeholderTextColor={Colors.textGray} maxLength={160} value={filters.q ?? ""} onChangeText={(q) => setFilter("q", q)} />
+            <TextInput accessibilityLabel="Search expenses" style={styles.search} placeholder="Search description or merchant" placeholderTextColor={themeColors.placeholder} maxLength={160} value={filters.q ?? ""} onChangeText={(q) => setFilter("q", q)} />
             <View style={styles.controls}>
               <TouchableOpacity onPress={() => setFilterPanel(!filterPanel)}><Text style={styles.retryText}>{filterPanel ? "Hide filters" : filtered ? "Filters active" : "Filters & sort"}</Text></TouchableOpacity>
               {filtered ? <TouchableOpacity onPress={() => { setFilters({}); setPages(1); }}><Text style={styles.retryText}>Clear all</Text></TouchableOpacity> : null}
@@ -245,30 +263,23 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
               <FilterChoices label="Participant" value={filters.participant} choices={members.map((m) => [m.id, m.name])} select={(v) => setFilter("participant", v)} />
               <FilterChoices label="Order" value={filters.sort ?? "newest"} choices={[["newest", "Newest"], ["oldest", "Oldest"], ["highest", "Highest"], ["lowest", "Lowest"]]} select={(v) => setFilter("sort", v as ExpenseFilters["sort"])} />
             </ScrollView> : null}
-            {searching ? <ActivityIndicator color={Colors.primary} /> : searchError ? <TouchableOpacity onPress={() => setFilters({ ...filters })}><Text style={styles.errorText}>{searchError} · Retry</Text></TouchableOpacity> : <>
+            {searching ? <ActivityIndicator color={themeColors.primary} /> : searchError ? <TouchableOpacity onPress={() => setFilters({ ...filters })}><Text style={styles.errorText}>{searchError} · Retry</Text></TouchableOpacity> : <>
               {filtered && expenses.length ? <Text style={styles.tabText}>Loaded matches (original spending): ${formatCents(expenses.reduce((sum, expense) => sum + parseStoredMoneyToCents(expense.amount), 0))}</Text> : null}
               <ExpensesContent expenses={expenses} emptyMessage={filtered ? "No expenses match these filters." : undefined} actorId={archived ? null : actorId}
                 onPressExpense={(id) => router.push({ pathname: "/otherTab/expense-detail", params: { id } })} />
               {hasMore ? <TouchableOpacity onPress={() => setPages(pages + 1)}><Text style={styles.retryText}>Load more</Text></TouchableOpacity> : null}
             </>}
-            {!archived ? <AddExpensesButton
-              onPress={() =>
-                router.push({
-                  pathname: "/otherTab/addExpense",
-                  params: { groupId },
-                })
-              }
-            /> : null}
-          </View>
+          </ScrollView>
         ) : activeTab === "balances" ? (
           <View style={styles.balance}>
-            <FriendScreenExpanButton groupId={groupId} balances={balances} />
+            <FriendScreenExpanButton groupId={groupId} actorId={actorId} balances={balances} />
           </View>
         ) : (
-          <View style={styles.balance}>
+          <ScrollView style={styles.balance} contentContainerStyle={styles.expenseContent}>
             <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/otherTab/paymentReports")}>
               <Text style={styles.retryText}>All payment reports</Text>
             </TouchableOpacity>
+            {debtState === "loading" ? <ActivityIndicator color={themeColors.primary} /> : debtState === "error" ? <AccessiblePressable label="Debt data unavailable. Retry" variant="secondary" onPress={() => retryDebts.current()} /> : <>
             <Text style={styles.tabText}>
               {pendingCents > 0
                 ? `$${formatCents(pendingCents)} reported in this group, awaiting confirmation.`
@@ -289,7 +300,9 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
                   <Text style={styles.tabText}>
                     {debt.borrower_id === actorId
                       ? `You owe ${nameOf(debt.lender_id, debt.lender_name)}`
-                      : `${nameOf(debt.borrower_id, debt.borrower_name)} owes you`}
+                      : debt.lender_id === actorId
+                        ? `${nameOf(debt.borrower_id, debt.borrower_name)} owes you`
+                        : `${nameOf(debt.borrower_id, debt.borrower_name)} owes ${nameOf(debt.lender_id, debt.lender_name)}`}
                   </Text>
                   <Text style={styles.debtAmount}>${formatCents(parseStoredMoneyToCents(debt.amount))}</Text>
                   {pairPending > 0 ? <Text style={styles.pendingText}>${formatCents(pairPending)} pending confirmation · not applied to balances</Text> : null}
@@ -297,15 +310,17 @@ function Detail({ groupId, actorId }: { groupId: string; actorId: string }) {
                 </TouchableOpacity>
               );
             })}
-          </View>
+            </>}
+          </ScrollView>
         )}
       </View>
-
-    </View>
+      {!archived && activeTab === "expenses" && <View style={styles.footer}><AddExpensesButton onPress={() => router.push({ pathname: "/otherTab/addExpense", params: { groupId } })} /></View>}
+    </SafeAreaView>
   );
 }
 
 function FilterChoices({ label, value, choices, select }: { label: string; value?: string; choices: string[][]; select: (value?: string) => void }) {
+  const styles = useThemedStyles(createStyles);
   return <View><Text style={styles.tabText}>{label}</Text><ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.controls}>
     {[["", "Any"], ...choices].map(([id, name]) => <TouchableOpacity key={id} accessibilityState={{ selected: (value ?? "") === id }} onPress={() => select(id || undefined)}>
       <Text style={(value ?? "") === id ? styles.retryText : styles.tabText}>{name}</Text>
@@ -313,62 +328,51 @@ function FilterChoices({ label, value, choices, select }: { label: string; value
   </ScrollView></View>;
 }
 
-const styles = StyleSheet.create({
-  search: { color: "white", backgroundColor: Colors.surface, padding: 12, borderRadius: 8 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  search: { color: themeColors.text, backgroundColor: themeColors.surface, padding: 12, borderRadius: 8 },
   controls: { flexDirection: "row", gap: 15, paddingVertical: 9 },
   filters: { flexGrow: 0, maxHeight: 230 },
   container: {
     flex: 1,
     paddingHorizontal: 16,
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
   },
   centered: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: Colors.background,
+    backgroundColor: themeColors.background,
     paddingHorizontal: 24,
   },
   errorText: {
-    color: Colors.red,
+    color: themeColors.danger,
     textAlign: "center",
     marginBottom: 16,
   },
   retryButton: {
-    backgroundColor: Colors.primary,
+    backgroundColor: themeColors.primary,
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 12,
   },
   retryText: {
-    color: Colors.background,
-    fontWeight: "700",
+    color: themeColors.primary,
+    fontWeight: "600",
   },
+  iconButton: { minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" },
+  footer: { paddingTop: 8, paddingBottom: 8 },
+  expenseContent: { paddingBottom: 12 },
   tabContainer: {
     flexDirection: "row",
     borderWidth: 1,
     borderRadius: 10,
-    borderColor: Colors.surface,
-    backgroundColor: Colors.surface,
+    borderColor: themeColors.surface,
+    backgroundColor: themeColors.surface,
     marginTop: 6,
   },
-  tab: {
-    flex: 1,
-    paddingVertical: 18,
-    alignItems: "center",
-    borderRadius: 10,
-    margin: 6,
-  },
-  activeTab: {
-    backgroundColor: Colors.primary,
-  },
+  tab: { flex: 1, minWidth: 0, paddingHorizontal: 4 },
   tabText: {
-    color: Colors.textGray,
-    fontWeight: "600",
-    fontSize: 16,
-  },
-  activeTabText: {
-    color: "white",
+    color: themeColors.muted,
     fontWeight: "600",
     fontSize: 16,
   },
@@ -376,26 +380,26 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   expense: {
-    height: "100%",
+    flex: 1,
   },
   balance: {
     flex: 1,
     paddingVertical: 16,
   },
   debtRow: {
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     borderRadius: 12,
     padding: 14,
     marginBottom: 10,
   },
   debtAmount: {
-    color: Colors.primary,
+    color: themeColors.primary,
     fontSize: 20,
     fontWeight: "700",
     marginTop: 4,
   },
   pendingText: {
-    color: Colors.textGray,
+    color: themeColors.muted,
     fontSize: 12,
     marginTop: 6,
   },

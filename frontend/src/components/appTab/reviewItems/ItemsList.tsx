@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from "react-native";
-import { Colors } from "@/constants/colors";
 import SectionTitle from "./SectionTitle";
 import ItemRow from "./ItemRow";
 import { router } from "expo-router";
@@ -11,6 +12,7 @@ import type { ReviewItem, ReviewMember } from "@/services/receiptDrafts";
 type Props = { items: ReviewItem[]; members: ReviewMember[]; draftId: string };
 
 export default function ItemsList({ items, members, draftId }: Props) {
+  const styles = useThemedStyles(createStyles);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [targets, setTargets] = useState<Set<string>>(new Set());
@@ -66,16 +68,16 @@ export default function ItemsList({ items, members, draftId }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  addLink: { color: Colors.primary, fontWeight: "700" },
-  batch: { backgroundColor: Colors.surface, borderRadius: 12, padding: 12, marginBottom: 10 },
+  addLink: { color: themeColors.primary, fontWeight: "700" },
+  batch: { backgroundColor: themeColors.surface, borderRadius: 12, padding: 12, marginBottom: 10 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 8 },
-  chip: { color: Colors.textGray, borderWidth: 1, borderColor: Colors.border, padding: 8, borderRadius: 8 },
-  chipOn: { color: "#fff", borderColor: Colors.primary },
-  hint: { color: Colors.textGray },
-  check: { color: "#fff", fontSize: 20 },
+  chip: { color: themeColors.muted, borderWidth: 1, borderColor: themeColors.border, padding: 8, borderRadius: 8 },
+  chipOn: { color: themeColors.text, borderColor: themeColors.primary },
+  hint: { color: themeColors.muted },
+  check: { color: themeColors.text, fontSize: 20 },
   rowWrap: { flexDirection: "row", alignItems: "center" },
   remove: { alignSelf: "flex-end", paddingHorizontal: 8, paddingBottom: 8 },
-  removeText: { color: "#ff8f8f", fontSize: 12 },
+  removeText: { color: themeColors.danger, fontSize: 12 },
 });

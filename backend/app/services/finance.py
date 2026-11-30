@@ -212,7 +212,7 @@ async def friend_detail(
         raise HTTPException(status_code=404, detail="Friend not found")
     if not await are_friends(db, actor, friend_id):
         raise HTTPException(status_code=403, detail="You are not friends with this user")
-    result = await db.execute(text(DEBT_QUERY), {"actor": actor, "other": friend_id})
+    result = await db.execute(text(DEBT_QUERY), {"actor": actor, "other": friend_id, "group_id": None})
     groups: dict[uuid.UUID, SharedGroup] = {}
     debts: list[DebtEdge] = []
     you_owe = ZERO
@@ -232,7 +232,7 @@ async def friend_detail(
             group.owed_to_you += edge.amount
     # Shared groups with no current debt are still useful navigation.
     shared = await db.execute(
-        text("""select g.id, g.name, g.image_url, g.archived_at,
+        text("""select g.id as group_id, g.name as group_name, g.image_url, g.archived_at,
                        self.active as actor_active, (g.direct_pair_low is not null) as direct
                   from public.user_group self
                   join public.user_group mate on mate.group_id = self.group_id

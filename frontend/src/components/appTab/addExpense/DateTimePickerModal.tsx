@@ -1,7 +1,8 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React, { useMemo, useState } from 'react';
 import { Modal, View, Text, Pressable, StyleSheet, ScrollView, TextInput, } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '@/constants/colors';
 
 type Props = {
   visible: boolean;
@@ -16,6 +17,8 @@ export const DateTimePickerModal: React.FC<Props> = ({
   onClose,
   onConfirm,
 }) => {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   // Internal UI state (UI-only)
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth()); // 0..11
@@ -50,9 +53,9 @@ export const DateTimePickerModal: React.FC<Props> = ({
     return cells;
   }, [viewMonth, viewYear]);
 
-  const BORDER = (Colors as any).border ?? 'rgba(255,255,255,0.06)';
-  const overlayBg = 'rgba(0,0,0,0.55)';
-  const tileBgSelected = 'rgba(0,200,83,0.18)';
+  const BORDER = themeColors.border;
+  const overlayBg = themeColors.overlay;
+  const tileBgSelected = themeColors.selected;
 
   function prevMonth() {
     const m = viewMonth - 1;
@@ -84,31 +87,31 @@ export const DateTimePickerModal: React.FC<Props> = ({
       </Pressable>
 
       <View style={[styles.panelWrap]} pointerEvents="box-none">
-        <View style={[styles.panel, { backgroundColor: Colors.surface, borderColor: BORDER }]}>
+        <View style={[styles.panel, { backgroundColor: themeColors.surface, borderColor: BORDER }]}>
           {/* Header */}
           <View style={styles.header}>
             <Text style={styles.headerTitle}>Select Date & Time</Text>
             <Pressable hitSlop={8} onPress={onClose}>
-              <Ionicons name="close" color="#FFFFFF" size={20} />
+              <Ionicons name="close" color={themeColors.text} size={20} />
             </Pressable>
           </View>
 
           {/* Month nav */}
           <View style={styles.monthBar}>
             <Pressable onPress={prevMonth} style={styles.navBtn}>
-              <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
+              <Ionicons name="chevron-back" size={18} color={themeColors.text} />
             </Pressable>
             <Text style={styles.monthText}>{monthLabel}</Text>
             <Pressable onPress={nextMonth} style={styles.navBtn}>
-              <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+              <Ionicons name="chevron-forward" size={18} color={themeColors.text} />
             </Pressable>
           </View>
 
           {/* Calendar grid */}
-          <View style={styles.weekHeader}>  
+          <View style={styles.weekHeader}>
             {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w, i) => (
-              <Text key={`${w}-${i}`} style={styles.weekHeadText}>      
-              {w}    
+              <Text key={`${w}-${i}`} style={styles.weekHeadText}>
+              {w}
               </Text>))}</View>
 
           <ScrollView style={{ maxHeight: 270 }} contentContainerStyle={{ paddingBottom: 8 }}>
@@ -121,11 +124,11 @@ export const DateTimePickerModal: React.FC<Props> = ({
                     key={cell.key}
                     style={[
                       styles.dayCell,
-                      isSelected && { backgroundColor: tileBgSelected, borderColor: Colors.primary, borderWidth: 1 },
+                      isSelected && { backgroundColor: tileBgSelected, borderColor: themeColors.primary, borderWidth: 1 },
                     ]}
                     onPress={() => setSelectedDay(cell.day!)}
                   >
-                    <Text style={[styles.dayText, isSelected && { color: '#FFFFFF', fontWeight: '700' }]}>
+                    <Text style={[styles.dayText, isSelected && { color: themeColors.text, fontWeight: '700' }]}>
                       {cell.day}
                     </Text>
                   </Pressable>
@@ -162,15 +165,15 @@ export const DateTimePickerModal: React.FC<Props> = ({
               <View style={styles.ampmWrap}>
                 <Pressable
                   onPress={() => setAmpm('AM')}
-                  style={[styles.ampmBtn, ampm === 'AM' && { backgroundColor: Colors.primary }]}
+                  style={[styles.ampmBtn, ampm === 'AM' && { backgroundColor: themeColors.primary }]}
                 >
-                  <Text style={[styles.ampmText, ampm === 'AM' && { color: '#0B0E0C', fontWeight: '700' }]}>AM</Text>
+                  <Text style={[styles.ampmText, ampm === 'AM' && { color: themeColors.onPrimary, fontWeight: '700' }]}>AM</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setAmpm('PM')}
-                  style={[styles.ampmBtn, ampm === 'PM' && { backgroundColor: Colors.primary }]}
+                  style={[styles.ampmBtn, ampm === 'PM' && { backgroundColor: themeColors.primary }]}
                 >
-                  <Text style={[styles.ampmText, ampm === 'PM' && { color: '#0B0E0C', fontWeight: '700' }]}>PM</Text>
+                  <Text style={[styles.ampmText, ampm === 'PM' && { color: themeColors.onPrimary, fontWeight: '700' }]}>PM</Text>
                 </Pressable>
               </View>
             </View>
@@ -181,7 +184,7 @@ export const DateTimePickerModal: React.FC<Props> = ({
             <Pressable onPress={onClose} style={[styles.btnOutline, { borderColor: BORDER }]}>
               <Text style={styles.btnOutlineText}>Cancel</Text>
             </Pressable>
-            <Pressable onPress={confirm} style={[styles.btnPrimary, { backgroundColor: Colors.primary }]}>
+            <Pressable onPress={confirm} style={[styles.btnPrimary, { backgroundColor: themeColors.primary }]}>
               <Text style={styles.btnPrimaryText}>Confirm</Text>
             </Pressable>
           </View>
@@ -191,7 +194,7 @@ export const DateTimePickerModal: React.FC<Props> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFillObject },
   panelWrap: {
     ...StyleSheet.absoluteFillObject,
@@ -209,7 +212,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  headerTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  headerTitle: { color: themeColors.text, fontSize: 16, fontWeight: '700' },
   monthBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -217,51 +220,51 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 8,
   },
-  monthText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
+  monthText: { color: themeColors.text, fontSize: 16, fontWeight: '600' },
   navBtn: {
     width: 32, height: 32, borderRadius: 8,
     alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: themeColors.secondary,
   },
   weekHeader: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 6, paddingHorizontal: 6 },
-  weekHeadText: { color: Colors.textGray, width: 36, textAlign: 'center' },
+  weekHeadText: { color: themeColors.muted, width: 36, textAlign: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', paddingHorizontal: 2 },
   dayCell: {
     width: 36, height: 36, borderRadius: 18,
     alignItems: 'center', justifyContent: 'center',
   },
-  dayText: { color: '#E6EFE9' },
+  dayText: { color: themeColors.text },
   timeRow: { marginTop: 6 },
-  timeLabel: { color: Colors.textGray, marginBottom: 6 },
+  timeLabel: { color: themeColors.muted, marginBottom: 6 },
   timeBox: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
   },
   timeInput: {
     width: 44, height: 36, borderRadius: 8,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    color: '#FFFFFF', textAlign: 'center', fontWeight: '700',
+    borderWidth: 1, borderColor: themeColors.border,
+    backgroundColor: themeColors.secondary,
+    color: themeColors.text, textAlign: 'center', fontWeight: '700',
   },
-  timeColon: { color: '#FFFFFF', fontWeight: '700' },
+  timeColon: { color: themeColors.text, fontWeight: '700' },
   ampmWrap: {
     flexDirection: 'row', borderRadius: 8, overflow: 'hidden',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1, borderColor: themeColors.border,
   },
   ampmBtn: {
     paddingVertical: 8, paddingHorizontal: 10,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: themeColors.secondary,
   },
-  ampmText: { color: '#FFFFFF' },
+  ampmText: { color: themeColors.text },
   footer: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
   btnOutline: {
     flex: 1, height: 44, borderRadius: 12, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center', marginRight: 10,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: themeColors.secondary,
   },
-  btnOutlineText: { color: '#FFFFFF', fontWeight: '600' },
+  btnOutlineText: { color: themeColors.text, fontWeight: '600' },
   btnPrimary: {
     flex: 1, height: 44, borderRadius: 12,
     alignItems: 'center', justifyContent: 'center',
   },
-  btnPrimaryText: { color: '#0B0E0C', fontWeight: '700' },
+  btnPrimaryText: { color: themeColors.onPrimary, fontWeight: '700' },
 });

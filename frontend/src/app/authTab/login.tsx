@@ -1,10 +1,12 @@
+import AuthScreen from "@/components/authTab/AuthScreen";
+import type { ThemeColors } from "@/theme/tokens";
+import { useThemedStyles } from "@/theme/themeContext";
 import React, { useState } from "react";
 import { View, StyleSheet, Image, Alert, ActivityIndicator, Text, TouchableOpacity } from "react-native";
 import { router } from "expo-router";
-import { Colors } from "../../constants/colors";
 
 import AuthHeader from "../../components/authTab/AuthHeader";
-import AuthInput from "../../components/authTab/AuthInput";
+import AuthInput, { PasswordInput } from "../../components/authTab/AuthInput";
 import AuthButton from "../../components/authTab/AuthButton";
 import GoogleAuthButton from "../../components/authTab/GoogleAuthButton";
 import AuthFooter from "../../components/authTab/AuthFooter";
@@ -14,6 +16,7 @@ import { ensureUserProfile } from '../../services/user';
 import { supabase } from '../../services/supabase';
 
 export default function LoginScreen() {
+  const styles = useThemedStyles(createStyles);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -28,7 +31,7 @@ export default function LoginScreen() {
       }
       // Repair legacy accounts that have an auth user but no public.user row.
       void ensureUserProfile().catch(() => {});
-      router.replace("/appTab/groupTab");
+      router.replace("/appTab/home");
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "An unknown error has occurred.");
     } finally {
@@ -51,7 +54,7 @@ export default function LoginScreen() {
       if (!res.pendingRedirect) {
         await ensureUserProfile(res.actor).catch(() => {});
         const { data } = await supabase.auth.getSession();
-        if (res.actor && data.session?.user.id === res.actor) router.replace("/appTab/groupTab");
+        if (res.actor && data.session?.user.id === res.actor) router.replace("/appTab/home");
       }
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Cannot login with Google");
@@ -61,14 +64,14 @@ export default function LoginScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <AuthScreen>
       <Image
         source={require("../../../assets/images/icon.jpg")}
-        style={{ width: 100, height: 100, alignSelf: "center", marginBottom: 15, borderRadius: 20 }}
+        style={{ width: 64, height: 64, alignSelf: "center", marginBottom: 15, borderRadius: 20 }}
       />
 
       <AuthHeader
-        title="Welcome Back"
+        title="Welcome back"
         subtitle="Sign in to track your group expenses"
       />
 
@@ -78,19 +81,19 @@ export default function LoginScreen() {
           placeholder="name@example.com"
           value={email}
           onChangeText={setEmail}
-          keyboardType="email-address"
+          keyboardType="email-address" autoComplete="email"
           autoCapitalize="none"
         />
-        <AuthInput
+        <PasswordInput
           name="Password"
           placeholder="Enter your password here"
           value={password}
           onChangeText={setPassword}
-          secureTextEntry
+          autoComplete="current-password"
         />
       </View>
 
-      <AuthButton title={submitting ? "Please wait..." : "Login"} onPress={handleLogin} disabled={submitting} />
+      <AuthButton title={submitting ? "Please wait..." : "Sign in"} onPress={handleLogin} disabled={submitting} />
 
       <TouchableOpacity onPress={() => router.push("/authTab/forgot-password")} disabled={submitting} style={{ paddingVertical: 12 }}>
         <Text style={styles.resetLink}>Forgot password?</Text>
@@ -105,16 +108,10 @@ export default function LoginScreen() {
         actionText="Sign Up"
         onActionPress={handleSignUp}
       />
-    </View>
+    </AuthScreen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-  },
-  resetLink: { color: Colors.primary, textAlign: "center", fontSize: 14 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  resetLink: { color: themeColors.primary, textAlign: "center", fontSize: 14 },
 });

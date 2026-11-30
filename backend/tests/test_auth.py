@@ -220,7 +220,6 @@ def test_authenticated_receipt_request_reaches_ai(
         RECEIPT_PATH,
         VALID_GROUP_ID,
         receipts.SIGNED_URL_TTL_SECONDS,
-        VALID_USER_ID,
     )
     ai_mock.assert_called_once_with(SIGNED_RECEIPT_URL)
     assert calls == ["valid-token"]
@@ -299,9 +298,10 @@ def test_draft_signed_url_requires_the_authenticated_object_owner(
     url = f"/api/receipts/signed-url?group_id={VALID_GROUP_ID}&path={RECEIPT_PATH}&draft=true"
 
     assert receipts_client.get(url, headers=AUTH_HEADERS).status_code == 200
-    assert signer.call_args.kwargs.get("owner_id") is not None
-    signer.side_effect = receipts.HTTPException(status_code=403, detail="Another owner")
+    signer.assert_called_once_with(RECEIPT_PATH, VALID_GROUP_ID, receipts.SIGNED_URL_TTL_SECONDS)
+    monkeypatch.setattr(receipts, "require_receipt_owner", AsyncMock(side_effect=receipts.HTTPException(403, "Another owner")))
     assert receipts_client.get(url, headers=AUTH_HEADERS).status_code == 403
+    assert signer.call_count == 1
 
 
 def test_receipt_request_rejects_non_member(

@@ -1,3 +1,5 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -10,7 +12,6 @@ import {
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import FriendRequestRow from "@/components/appTab/FriendRequestRow";
-import { Colors } from "@/constants/colors";
 import {
   acceptFriendRequest,
   cancelFriendRequest,
@@ -25,12 +26,15 @@ import { useReviewActor } from "@/services/reviewStore";
 type Direction = "incoming" | "outgoing";
 
 export default function FriendRequestsScreen() {
+  const styles = useThemedStyles(createStyles);
   const actor = useReviewActor();
   if (!actor) return <View style={styles.container}><Text style={styles.message}>Sign in to view friend requests.</Text></View>;
   return <Requests key={actor} actor={actor} />;
 }
 
 function Requests({ actor }: { actor: string }) {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [direction, setDirection] = useState<Direction>("incoming");
   const [requests, setRequests] = useState<FriendRequestRead[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +100,7 @@ function Requests({ actor }: { actor: string }) {
       {error ? <View><Text accessibilityRole="alert" style={styles.message}>{error}</Text>
         <TouchableOpacity accessibilityRole="button" onPress={() => void load()}><Text style={styles.retry}>Retry</Text></TouchableOpacity>
       </View> : null}
-      {loading ? <ActivityIndicator color={Colors.primary} style={styles.spinner} /> : (
+      {loading ? <ActivityIndicator color={themeColors.primary} style={styles.spinner} /> : (
         <FlatList
           data={requests}
           keyExtractor={(item) => item.id}
@@ -112,7 +116,7 @@ function Requests({ actor }: { actor: string }) {
             />
           )}
           contentContainerStyle={{ paddingBottom: 24, flexGrow: 1 }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={themeColors.primary} />}
           ListEmptyComponent={<Text style={styles.message}>
             {direction === "incoming" ? "You have no pending friend requests." : "You have no sent friend requests."}
           </Text>}
@@ -122,14 +126,14 @@ function Requests({ actor }: { actor: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background, padding: 16 },
-  tabs: { flexDirection: "row", backgroundColor: Colors.surface, borderRadius: 10, marginBottom: 12 },
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: themeColors.background, padding: 16 },
+  tabs: { flexDirection: "row", backgroundColor: themeColors.surface, borderRadius: 10, marginBottom: 12 },
   tab: { flex: 1, paddingVertical: 12, alignItems: "center", borderRadius: 10, margin: 5 },
-  activeTab: { backgroundColor: Colors.primary },
-  tabText: { color: Colors.textGray, fontWeight: "600" },
-  activeTabText: { color: Colors.background, fontWeight: "700" },
-  message: { color: Colors.textGray, textAlign: "center", paddingTop: 24 },
-  retry: { color: Colors.primary, fontWeight: "700", textAlign: "center", padding: 10 },
+  activeTab: { backgroundColor: themeColors.primary },
+  tabText: { color: themeColors.muted, fontWeight: "600" },
+  activeTabText: { color: themeColors.onPrimary, fontWeight: "700" },
+  message: { color: themeColors.muted, textAlign: "center", paddingTop: 24 },
+  retry: { color: themeColors.primary, fontWeight: "700", textAlign: "center", padding: 10 },
   spinner: { marginTop: 24 },
 });

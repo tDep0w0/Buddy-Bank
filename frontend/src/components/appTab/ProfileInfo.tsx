@@ -1,6 +1,7 @@
+import type { ThemeColors } from "@/theme/tokens";
+import { useTheme, useThemedStyles } from "@/theme/themeContext";
 import React from 'react';
 import { View, TextInput, StyleSheet, Text } from 'react-native';
-import { Colors } from '../../constants/colors';
 
 interface ProfileInfoProps {
   title: string;
@@ -17,6 +18,8 @@ const ProfileInfoTF: React.FC<ProfileInfoProps> = ({
   editable = false,
   onChangeText,
 }) => {
+  const { tokens: { colors: themeColors } } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={{ width: '90%', marginBottom: 16 }}>
       <Text style={styles.key}>{title}</Text>
@@ -25,10 +28,11 @@ const ProfileInfoTF: React.FC<ProfileInfoProps> = ({
         {symbol}
         {editable ? (
           <TextInput
+            accessibilityLabel={title}
             value={value}
             onChangeText={onChangeText}
             style={styles.textInput}
-            placeholderTextColor={Colors.textGray}
+            placeholderTextColor={themeColors.placeholder}
           />
         ) : (
           <Text style={styles.text}>{value}</Text>
@@ -38,9 +42,9 @@ const ProfileInfoTF: React.FC<ProfileInfoProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (themeColors: ThemeColors) => StyleSheet.create({
   key: {
-    color: Colors.background,
+    color: themeColors.muted,
     fontWeight: '400',
     marginBottom: 8,
     paddingLeft: 8,
@@ -48,7 +52,7 @@ const styles = StyleSheet.create({
   },
   inputContainer: {
     width: "100%",
-    backgroundColor: Colors.surface,
+    backgroundColor: themeColors.surface,
     paddingHorizontal: 16,
     paddingVertical: 16,
     borderRadius: 12,
@@ -57,12 +61,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   text: {
-    color: "white",
+    flexShrink: 1,
+    color: themeColors.text,
     fontSize: 16,
     fontWeight: "500",
   },
   textInput: {
-    color: "white",
+    color: themeColors.text,
     fontSize: 16,
     fontWeight: "500",
     flex: 1,
