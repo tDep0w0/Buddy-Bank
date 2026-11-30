@@ -14,3 +14,10 @@ Start FastAPI and Expo using the README, boot a Simulator and open `exp://127.0.
 - [ ] Repeat at roughly 375/390–402/428–440 pt (e.g. SE 3, iPhone 16/16 Pro, iPhone 16 Plus). Use Settings → Accessibility → Display & Text Size → Larger Text; check VoiceOver focus/order and Reduce Motion. Check no clipping, overflow, color-only state, or bottom-action/keyboard overlap.
 
 For screenshots use a private directory (`umask 077`; `xcrun simctl io booted screenshot "$PRIVATE_DIR/SCREEN-THEME.png"`). Do not commit authenticated screenshots, emails, receipt images, credentials, or signed URLs. Use captures from the original build only if available; do not reconstruct before screenshots as evidence.
+
+## Phase 11.6 interactive follow-up
+
+- [ ] Run the loopback setup in README and restart Metro. On each A/B/C login, time submit to Home balances; navigate Groups, Friends and Profile, then retry with a disconnected backend to confirm independent bounded error states.
+- [ ] Confirm password eye, selection, edits after toggle, accessibility labels and autofill across all four forms without storing screenshots containing passwords.
+- [ ] Open Profile → Settings → Appearance. Select each preview and terminate/relaunch to confirm persistence and status bar/header update. Do not actually change shared account passwords.
+- [ ] On the separate zero-balance QA group, open the ellipsis, restore/archive via confirmation and inspect the Archived filter. Do not transition or mutate the original demo groups.

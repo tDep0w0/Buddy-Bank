@@ -18,3 +18,7 @@
 - Reuse Card, AccessiblePressable, StateView, Skeleton and route-specific rows. New actions should provide 44 × 44 pt targets, pressed and disabled states, explicit roles, and selected state where applicable. Icons supplement text and use Ionicons for new controls. Avoid grouping interactive card children into a single accessibility element.
 - Financial rows reserve a flexible, `minWidth: 0` title column. Stack amounts for ≤375 pt, font scale ≥1.25, or large formatted amounts. Metadata belongs below the title, not in the amount column. Verify layout on device; thresholds alone do not establish accessibility.
 - Use distinct gross obligations and informational net. Use “You owe / You are owed” for the viewing account, “Owes / Is owed” for another member, and “Settled up” for zero. Use two decimals and signs where appropriate. Pending payments do not modify confirmed balances. Recorded dates are not purchase dates. Incomplete data produces unavailable states, not estimated financial totals.
+
+## Phase 11.6 additions
+
+`PasswordInput` places a 44 pt visibility control inside the input surface. Settings uses native grouped rows with chevrons only for navigation, while the appearance screen uses radio rows with miniature palette previews. Profile shows read-only fields and links to the existing edit route. English remains the only UI language until a complete translation is available.

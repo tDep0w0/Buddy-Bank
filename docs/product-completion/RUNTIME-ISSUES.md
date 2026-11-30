@@ -50,3 +50,7 @@ Statuses: IMPLEMENTED, TESTED, VERIFIED, BLOCKED.
 - **Friend Detail 500:** the reused debt query needed an explicit null group filter, and zero-debt shared rows did not provide the aliases required by the assembler. Both fixed with an integration fixture covering shared history.
 - **Diagnostics:** frontend route logs now mask UUID path segments and drop query/fragment. Expo sign-in rendered on Simulator; authenticated mobile UX has not been verified.
 - **AI extraction remains blocked:** an actual synthetic private receipt request returned 502. OpenRouter's key endpoint returned 401 with the configured key, while its public catalog listed the configured model. Replace the backend-only key before retrying; manual receipt attachment is verified independently.
+
+## Phase 11.6: stale development API host
+
+Use `./scripts/update-dev-api-url.sh --simulator` and restart Metro with `--localhost -c`. Only physical devices should use `--lan`. Direct Supabase Profile/Groups succeeding is not proof of FastAPI transport. Use `/health` via both Mac and Simulator, but also run an authenticated read against the same base URL. See [incident evidence and remaining QA](PHASE-11.6-REPORT.md).
