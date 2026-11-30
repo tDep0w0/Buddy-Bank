@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Update the ignored frontend/.env API host to the development machine's
-# current LAN address. iOS Simulator traffic cannot use the host's localhost.
+# loopback for iOS Simulator, or the current LAN address for physical devices.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 env_file="$root/frontend/.env"
 
-lan_ip="$(ipconfig getifaddr en0 2>/dev/null || true)"
+case "${1:---simulator}" in
+  --simulator) lan_ip=127.0.0.1 ;;
+  --lan) lan_ip="$(ipconfig getifaddr en0 2>/dev/null || true)" ;;
+  *) echo "Usage: $0 [--simulator|--lan]" >&2; exit 2 ;;
+esac
 if [ -z "$lan_ip" ]; then
   lan_ip="$(ip route get 1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i=="src") {print $(i+1); exit}}' || true)"
 fi

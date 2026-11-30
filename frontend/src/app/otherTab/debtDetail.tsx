@@ -43,7 +43,7 @@ import {
   requestCorrection,
   approveCorrection,
   rejectCorrection,
-  reportPaymentWithRetry,
+  reportPayment,
   type CorrectionRead,
   type PaymentIntent,
   type SettlementRecord,
@@ -175,7 +175,7 @@ function DebtDetail({ groupId, actor }: { groupId: string; actor: string }) {
     await gate.current.run(async () => {
       setBusy(true);
       try {
-        await reportPaymentWithRetry(intent, actor);
+        await reportPayment(intent, actor);
         setReportDebt(null);
         if (reviewStore.getActor() !== actor) return;
         Alert.alert(

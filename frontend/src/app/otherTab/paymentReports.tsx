@@ -45,7 +45,8 @@ function Reports({ actor }: { actor: string }) {
   const { tokens: { colors: themeColors } } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [direction, setDirection] = useState<"incoming" | "outgoing">("incoming");
-  const [reports, setReports] = useState<PaymentReportItem[]>([]);
+  const [allReports, setAllReports] = useState<{ incoming: PaymentReportItem[]; outgoing: PaymentReportItem[] }>({ incoming: [], outgoing: [] });
+  const reports = allReports[direction];
   const [history, setHistory] = useState<SettlementRecord[]>([]);
   const [activity, setActivity] = useState<ActivityRead[]>([]);
   const [activityError, setActivityError] = useState("");
@@ -77,21 +78,19 @@ function Reports({ actor }: { actor: string }) {
         catch { return [] as SettlementRecord[]; }
       }));
       if (!current() || reviewStore.getActor() !== actor) return;
-      setReports(direction === "incoming" ? incoming : outgoing);
       setHistory(histories.flat()
         .filter((record) => ["confirmed", "applied_legacy", "reversed", "disputed"].includes(record.status))
         .map((record) => ({ ...record, group_name: groupNames.get(record.group_id) ?? record.group_id })));
       setActivity(events);
       // Keep both directions available when the tab changes without a refetch.
-      allReports.current = { incoming, outgoing };
+      setAllReports({ incoming, outgoing });
     } catch (cause) {
       if (current()) setError(cause instanceof Error ? cause.message : "Unable to load payment reports.");
     } finally {
       if (current()) { setLoading(false); setRefreshing(false); }
     }
-  }, [actor, direction, latest]);
+  }, [actor, latest]);
 
-  const allReports = useRef<{ incoming: PaymentReportItem[]; outgoing: PaymentReportItem[] }>({ incoming: [], outgoing: [] });
   useFocusEffect(useCallback(() => {
     void load();
     return () => latest.invalidate();
@@ -99,7 +98,6 @@ function Reports({ actor }: { actor: string }) {
 
   const changeDirection = (next: "incoming" | "outgoing") => {
     setDirection(next);
-    setReports(allReports.current[next]);
   };
 
   const resolve = async (report: PaymentReportItem, action: "confirm" | "dispute" | "cancel") => {

@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ThemeProvider, useTheme } from "@/theme/themeContext";
 import { ToastProvider } from "@/components/common/ToastHost";
 import { supabase } from "@/services/supabase";
+import { cancelApiReads } from "@/services/apiClient";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -24,9 +25,13 @@ function Navigation() {
 
 export default function RootLayout() {
   useEffect(() => {
+    let actor: string | null = null;
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((event) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      const next = session?.user.id ?? null;
+      if (event === "SIGNED_OUT" || (actor !== null && actor !== next)) cancelApiReads();
+      actor = next;
       if (event === "SIGNED_OUT") {
         router.replace("/authTab/login");
       }

@@ -48,7 +48,7 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
   const styles = useThemedStyles(createStyles);
   const [detail, setDetail] = useState<FriendDetail | null>(null);
   const [activity, setActivity] = useState<ActivityRead[]>([]);
-  const [reports, setReports] = useState<PaymentReportItem[]>([]);
+  const [reports, setReports] = useState<PaymentReportItem[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -69,13 +69,13 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
           if (current()) setActivityError(cause instanceof Error ? cause.message : "Unable to load activity.");
           return [] as ActivityRead[];
         }),
-        getPaymentReports("incoming", actor).catch(() => [] as PaymentReportItem[]),
-        getPaymentReports("outgoing", actor).catch(() => [] as PaymentReportItem[]),
+        getPaymentReports("incoming", actor).catch(() => null),
+        getPaymentReports("outgoing", actor).catch(() => null),
       ]);
       if (!current() || reviewStore.getActor() !== actor) return;
       setDetail(result);
       setActivity(events);
-      setReports([...incoming, ...outgoing]);
+      setReports(incoming && outgoing ? [...incoming, ...outgoing] : null);
     } catch (cause) {
       if (!current() || reviewStore.getActor() !== actor) return;
       const message = cause instanceof Error ? cause.message : "Unable to load this friend.";
@@ -198,13 +198,13 @@ function FriendDetailView({ friendId, actor }: { friendId: string; actor: string
             <Text style={styles.receivable}>You are owed ${group.owed_to_you}</Text>
             <Text style={styles.payable}>You owe ${group.you_owe}</Text>
             {debts.length ? debts.map((debt) => {
-              const pendingCents = pendingReportCents(reports, group.id, debt.lender_id, debt.borrower_id);
+               const pendingCents = reports ? pendingReportCents(reports, group.id, debt.lender_id, debt.borrower_id) : null;
               return (
                 <View style={styles.debtBlock} key={`${debt.borrower_id}:${debt.lender_id}`}>
                   <Text style={styles.debtLine}>
                     {debt.borrower_id === actor ? `You owe ${debt.lender_name}` : `${debt.borrower_name} owes you`} · ${formatCents(parseStoredMoneyToCents(debt.amount))} in this group
                   </Text>
-                  {pendingCents > 0 ? <Text style={styles.pendingLine}>${formatCents(pendingCents)} pending confirmation · not applied to balances</Text> : null}
+                   {pendingCents === null ? <Text style={styles.pendingLine}>Pending reports unavailable</Text> : pendingCents > 0 ? <Text style={styles.pendingLine}>${formatCents(pendingCents)} pending confirmation · not applied to balances</Text> : null}
                   <Text style={styles.actionHint}>
                     {!group.archived && debt.can_record && debt.borrower_id === actor
                       ? "Report a payment in this group"
